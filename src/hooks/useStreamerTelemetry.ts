@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AudioLevelsPayload,
   BroadcastMetadata,
   BroadcastSessionRecord,
   ConnectedAccount,
@@ -13,6 +14,7 @@ import {
   PersistedAppState,
   PlaylistMode,
   PreFlightSyncResult,
+  PreviewFramePayload,
   ScheduleConfig,
   StartBroadcastResponse,
   StreamDestination,
@@ -220,6 +222,8 @@ export function useStreamerTelemetry() {
   const [settings, setSettingsState] = useState<GlobalEngineSettings>(INITIAL_SETTINGS);
 
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(INITIAL_TELEMETRY);
+  const [previewFrame, setPreviewFrame] = useState<PreviewFramePayload | null>(null);
+  const [audioLevels, setAudioLevels] = useState<AudioLevelsPayload | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [commandPreview, setCommandPreview] = useState<string>('');
   const [lastError, setLastError] = useState<string | null>(null);
@@ -265,7 +269,13 @@ export function useStreamerTelemetry() {
         hydratedRef.current = true;
       });
 
-      const unsubTelemetry = api.onTelemetry((snap) => setTelemetry(snap));
+      const unsubTelemetry = api.onTelemetry((snap) => {
+        setTelemetry(snap);
+        if (snap.state === 'idle' || snap.state === 'error') {
+          setPreviewFrame(null);
+          setAudioLevels(null);
+        }
+      });
       const unsubLog = api.onLog((entry) => {
         setLogs((prev) => {
           const next = [...prev, entry];
@@ -275,6 +285,12 @@ export function useStreamerTelemetry() {
       const unsubScheduleTick = api.onScheduleTick((sched) => setSchedule(sched));
       const unsubOAuth = api.onOAuthUpdated
         ? api.onOAuthUpdated((updatedAccs) => setAccountsState(updatedAccs))
+        : () => {};
+      const unsubPreviewFrame = api.onPreviewFrame
+        ? api.onPreviewFrame((payload) => setPreviewFrame(payload))
+        : () => {};
+      const unsubAudioLevels = api.onAudioLevels
+        ? api.onAudioLevels((payload) => setAudioLevels(payload))
         : () => {};
 
       const healthTimer = setInterval(() => {
@@ -286,6 +302,8 @@ export function useStreamerTelemetry() {
         unsubLog();
         unsubScheduleTick();
         unsubOAuth();
+        unsubPreviewFrame();
+        unsubAudioLevels();
         clearInterval(healthTimer);
       };
     }
@@ -309,7 +327,26 @@ export function useStreamerTelemetry() {
     const sse = new EventSource('/api/events');
     sse.addEventListener('telemetry', (e: MessageEvent) => {
       try {
-        setTelemetry(JSON.parse(e.data));
+        const snap: TelemetrySnapshot = JSON.parse(e.data);
+        setTelemetry(snap);
+        if (snap.state === 'idle' || snap.state === 'error') {
+          setPreviewFrame(null);
+          setAudioLevels(null);
+        }
+      } catch {
+        // Ignore
+      }
+    });
+    sse.addEventListener('ffmpeg:preview-frame', (e: MessageEvent) => {
+      try {
+        setPreviewFrame(JSON.parse(e.data));
+      } catch {
+        // Ignore
+      }
+    });
+    sse.addEventListener('ffmpeg:audio-levels', (e: MessageEvent) => {
+      try {
+        setAudioLevels(JSON.parse(e.data));
       } catch {
         // Ignore
       }
@@ -935,6 +972,8 @@ export function useStreamerTelemetry() {
     sessionHistory,
     settings,
     telemetry,
+    previewFrame,
+    audioLevels,
     logs,
     commandPreview,
     lastError,

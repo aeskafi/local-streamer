@@ -141,6 +141,14 @@ export function localStreamerServerPlugin(): Plugin {
         broadcastSse('log', entry);
       });
 
+      ffmpegEngine.on('previewFrame', (payload) => {
+        broadcastSse('ffmpeg:preview-frame', payload);
+      });
+
+      ffmpegEngine.on('audioLevels', (payload) => {
+        broadcastSse('ffmpeg:audio-levels', payload);
+      });
+
       ffmpegEngine.on('sessionCompleted', (record: BroadcastSessionRecord) => {
         const updated = stateStore.appendSessionRecord(record);
         broadcastSse('stateUpdated', updated);

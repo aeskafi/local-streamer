@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
+  AudioLevelsPayload,
   BroadcastMetadata,
   ConnectedAccount,
   ElectronBridgeAPI,
@@ -7,6 +8,7 @@ import {
   LogEntry,
   OAuthProvider,
   PersistedAppState,
+  PreviewFramePayload,
   ScheduleConfig,
   StartBroadcastPayload,
   StreamDestination,
@@ -72,6 +74,20 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
     ) => callback(accounts);
     ipcRenderer.on('oauth:updated', handler);
     return () => ipcRenderer.removeListener('oauth:updated', handler);
+  },
+
+  onPreviewFrame: (callback: (payload: PreviewFramePayload) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: PreviewFramePayload) =>
+      callback(payload);
+    ipcRenderer.on('ffmpeg:preview-frame', handler);
+    return () => ipcRenderer.removeListener('ffmpeg:preview-frame', handler);
+  },
+
+  onAudioLevels: (callback: (payload: AudioLevelsPayload) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AudioLevelsPayload) =>
+      callback(payload);
+    ipcRenderer.on('ffmpeg:audio-levels', handler);
+    return () => ipcRenderer.removeListener('ffmpeg:audio-levels', handler);
   },
 
   getFilePathForDroppedFile: (file: File): string => {

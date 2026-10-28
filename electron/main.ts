@@ -583,6 +583,18 @@ function registerIpcHandlers(): void {
     }
   });
 
+  ffmpegEngine.on('previewFrame', (payload) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('ffmpeg:preview-frame', payload);
+    }
+  });
+
+  ffmpegEngine.on('audioLevels', (payload) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('ffmpeg:audio-levels', payload);
+    }
+  });
+
   ffmpegEngine.on('sessionCompleted', (record: BroadcastSessionRecord) => {
     stateStore.appendSessionRecord(record);
   });

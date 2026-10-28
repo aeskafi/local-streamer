@@ -13,6 +13,61 @@ export interface ParsedProgressMetrics {
   rmsDbRight?: number;
 }
 
+export interface ParsedAudioStats {
+  leftPeakDb?: number;
+  rightPeakDb?: number;
+  overallPeakDb?: number;
+}
+
+/**
+ * Clamps raw dB values (including -inf or NaN) into [-60, 0] dBFS range
+ */
+export function clampDbLevel(raw: string | number): number {
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase();
+    if (clean === '-inf' || clean === 'inf' || clean === 'nan') return -60;
+    const parsed = parseFloat(clean);
+    if (Number.isNaN(parsed)) return -60;
+    return Math.max(-60, Math.min(0, Math.round(parsed * 10) / 10));
+  }
+  if (Number.isNaN(raw) || !Number.isFinite(raw)) return -60;
+  return Math.max(-60, Math.min(0, Math.round(raw * 10) / 10));
+}
+
+/**
+ * Parses FFmpeg `astats` / `ametadata` lines from stderr or stdout:
+ * - `lavfi.astats.1.Peak_level=-14.21`
+ * - `lavfi.astats.2.Peak_level=-15.04`
+ * - `lavfi.astats.Overall.Peak_level=-14.21`
+ * - `RMS level dB: -16.4`
+ */
+export function parseAudioStatsLine(line: string): ParsedAudioStats | null {
+  const ch1Match = line.match(/lavfi\.astats\.1\.(?:Peak_level|RMS_level)\s*=\s*(-?[\d.]+|-inf)/i);
+  if (ch1Match) {
+    return { leftPeakDb: clampDbLevel(ch1Match[1]) };
+  }
+
+  const ch2Match = line.match(/lavfi\.astats\.2\.(?:Peak_level|RMS_level)\s*=\s*(-?[\d.]+|-inf)/i);
+  if (ch2Match) {
+    return { rightPeakDb: clampDbLevel(ch2Match[1]) };
+  }
+
+  const overallMatch = line.match(
+    /lavfi\.astats\.Overall\.(?:Peak_level|RMS_level)\s*=\s*(-?[\d.]+|-inf)/i
+  );
+  if (overallMatch) {
+    return { overallPeakDb: clampDbLevel(overallMatch[1]) };
+  }
+
+  const classicPeakMatch = line.match(/(?:Peak|RMS) level dB:\s*(-?[\d.]+|-inf)/i);
+  if (classicPeakMatch) {
+    const db = clampDbLevel(classicPeakMatch[1]);
+    return { leftPeakDb: db, rightPeakDb: Math.max(-60, Math.min(0, db - 0.6)), overallPeakDb: db };
+  }
+
+  return null;
+}
+
 /**
  * Converts HH:MM:SS.xx string into milliseconds
  */
@@ -58,6 +113,20 @@ export function parseProgressBlock(chunk: string): ParsedProgressMetrics {
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line || !line.includes('=')) continue;
+
+    const audioStat = parseAudioStatsLine(line);
+    if (audioStat) {
+      if (audioStat.leftPeakDb !== undefined) result.rmsDbLeft = audioStat.leftPeakDb;
+      if (audioStat.rightPeakDb !== undefined) result.rmsDbRight = audioStat.rightPeakDb;
+      if (audioStat.overallPeakDb !== undefined) {
+        if (result.rmsDbLeft === undefined) result.rmsDbLeft = audioStat.overallPeakDb;
+        if (result.rmsDbRight === undefined) {
+          result.rmsDbRight = Math.max(-60, Math.min(0, audioStat.overallPeakDb - 0.5));
+        }
+      }
+      continue;
+    }
+
     const [key, rawVal] = line.split('=', 2).map((s) => s.trim());
     if (!rawVal || rawVal === 'N/A') continue;
 
@@ -123,10 +192,15 @@ export function parseProgressBlock(chunk: string): ParsedProgressMetrics {
  * Parses classic FFmpeg stderr status line
  */
 export function parseStderrLine(line: string): ParsedProgressMetrics | null {
-  const rmsMatch = line.match(/RMS level dB:\s*(-?[\d.]+)/i);
-  if (rmsMatch) {
-    const db = Math.max(-60, Math.min(0, parseFloat(rmsMatch[1]) || -24));
-    return { rmsDbLeft: db, rmsDbRight: Math.max(-60, Math.min(0, db - 0.8)) };
+  const audioStat = parseAudioStatsLine(line);
+  if (audioStat) {
+    const l = audioStat.leftPeakDb ?? audioStat.overallPeakDb;
+    const r =
+      audioStat.rightPeakDb ??
+      (audioStat.overallPeakDb !== undefined
+        ? Math.max(-60, Math.min(0, audioStat.overallPeakDb - 0.5))
+        : undefined);
+    return { rmsDbLeft: l, rmsDbRight: r };
   }
 
   if (!line.includes('time=') && !line.includes('fps=') && !line.includes('bitrate=')) {
@@ -206,6 +280,10 @@ function resolveVideoEncoder(hwAccel?: GlobalEngineSettings['hardwareAccel']): s
   }
 }
 
+export const PREVIEW_PIPE_VF = 'fps=2,scale=320:180:force_original_aspect_ratio=decrease';
+export const ASTATS_METADATA_FILTER =
+  'astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.Peak_level:file=-';
+
 /**
  * Builds the complete FFmpeg CLI arguments array and readable string representation
  */
@@ -222,6 +300,8 @@ export function buildFfmpegMultiStreamCommand(
     preRollSec?: number;
     postRollSec?: number;
     settings?: GlobalEngineSettings;
+    enablePreviewPipe?: boolean;
+    enableAudioStats?: boolean;
   }
 ): { args: string[]; displayCommand: string } {
   const realTeeArg = buildTeeMuxerArgument(destinations, false);
@@ -244,6 +324,8 @@ export function buildFfmpegMultiStreamCommand(
     normFilter = 'acompressor=threshold=-18dB:ratio=3:attack=20:release=250,';
   }
 
+  const astatsSuffix = options?.enableAudioStats ? `,${ASTATS_METADATA_FILTER}` : '';
+
   if (options?.bufferGuard && !options?.streamLoop) {
     const preSec = options.preRollSec ?? 3;
     const postSec = options.postRollSec ?? 3;
@@ -251,7 +333,8 @@ export function buildFfmpegMultiStreamCommand(
     const targetFps = Math.max(15, Math.min(60, Math.round(options.fps || 30)));
     const gop = targetFps * keyintSec;
     const vf = `tpad=start_duration=${preSec}:start_mode=clone:stop_duration=${postSec}:stop_mode=clone,format=yuv420p,realtime`;
-    const af = `${normFilter}adelay=${delayMs}:all=1,apad=pad_dur=${postSec},aresample=async=1,arealtime`;
+    const afDisplay = `${normFilter}adelay=${delayMs}:all=1,apad=pad_dur=${postSec},aresample=async=1,arealtime`;
+    const afExec = `${afDisplay}${astatsSuffix}`;
 
     const encoderArgs: string[] =
       vCodec === 'libx264'
@@ -269,7 +352,7 @@ export function buildFfmpegMultiStreamCommand(
       '-vf',
       vf,
       '-af',
-      af,
+      afExec,
       '-shortest',
       ...encoderArgs,
       '-b:v',
@@ -303,12 +386,31 @@ export function buildFfmpegMultiStreamCommand(
 
     args.push('-f', 'tee', realTeeArg);
 
-    const displayCommand = `ffmpeg -i "${filePath}" -map 0:v:0 -map 0:a:${audioIdx}? -vf "${vf}" -af "${af}" -shortest ${encoderArgs.join(' ')} -b:v ${videoBitrate}k -maxrate ${videoBitrate}k -bufsize ${videoBitrate * 2}k -g ${gop} -c:a aac -b:a ${audioBitrate}k -flags +global_header -f tee "${displayTeeArg}"`;
+    if (options?.enablePreviewPipe) {
+      args.push(
+        '-map',
+        '0:v:0',
+        '-vf',
+        PREVIEW_PIPE_VF,
+        '-q:v',
+        '8',
+        '-an',
+        '-f',
+        'image2pipe',
+        '-vcodec',
+        'mjpeg',
+        'pipe:3'
+      );
+    }
+
+    const displayCommand = `ffmpeg -i "${filePath}" -map 0:v:0 -map 0:a:${audioIdx}? -vf "${vf}" -af "${afDisplay}" -shortest ${encoderArgs.join(' ')} -b:v ${videoBitrate}k -maxrate ${videoBitrate}k -bufsize ${videoBitrate * 2}k -g ${gop} -c:a aac -b:a ${audioBitrate}k -flags +global_header -f tee "${displayTeeArg}"`;
 
     return { args, displayCommand };
   }
 
-  const afDirect = `${normFilter}aresample=async=1`;
+  // Direct Copy Mode: video remains 100% `-c:v copy` (zero video re-encoding on primary stream)
+  const afDirectDisplay = `${normFilter}aresample=async=1`;
+  const afDirectExec = `${afDirectDisplay}${astatsSuffix}`;
   const args: string[] = [
     '-hide_banner',
     '-re',
@@ -332,7 +434,7 @@ export function buildFfmpegMultiStreamCommand(
     '-b:a',
     `${audioBitrate}k`,
     '-af',
-    afDirect,
+    afDirectExec,
     '-flags',
     '+global_header',
   ];
@@ -343,7 +445,24 @@ export function buildFfmpegMultiStreamCommand(
 
   args.push('-f', 'tee', realTeeArg);
 
-  const displayCommand = `ffmpeg -re ${loopDisplay}-i "${filePath}" -re ${loopDisplay}-i "${filePath}" -map 0:v:0 -map 1:a:${audioIdx}? -c:v copy -tag:v 7 -c:a aac -b:a ${audioBitrate}k -af ${afDirect} -flags +global_header -f tee "${displayTeeArg}"`;
+  if (options?.enablePreviewPipe) {
+    args.push(
+      '-map',
+      '0:v:0',
+      '-vf',
+      PREVIEW_PIPE_VF,
+      '-q:v',
+      '8',
+      '-an',
+      '-f',
+      'image2pipe',
+      '-vcodec',
+      'mjpeg',
+      'pipe:3'
+    );
+  }
+
+  const displayCommand = `ffmpeg -re ${loopDisplay}-i "${filePath}" -re ${loopDisplay}-i "${filePath}" -map 0:v:0 -map 1:a:${audioIdx}? -c:v copy -tag:v 7 -c:a aac -b:a ${audioBitrate}k -af ${afDirectDisplay} -flags +global_header -f tee "${displayTeeArg}"`;
 
   return { args, displayCommand };
 }
@@ -354,7 +473,8 @@ export function buildFfmpegMultiStreamCommand(
 export function buildBrbSlateFfmpegCommand(
   destinations: StreamDestination[],
   settings?: GlobalEngineSettings,
-  maskKeys = false
+  maskKeys = false,
+  enablePreviewPipe = false
 ): { args: string[]; displayCommand: string } {
   const realTeeArg = buildTeeMuxerArgument(destinations, false);
   const displayTeeArg = buildTeeMuxerArgument(destinations, maskKeys);
@@ -366,10 +486,11 @@ export function buildBrbSlateFfmpegCommand(
       streamLoop: true,
       bufferGuard: false,
       settings,
+      enablePreviewPipe,
+      enableAudioStats: true,
     });
   }
 
-  // Generate a broadcast-grade 1280x720@30fps SMPTE HD Color Bars + Silent/Tone Audio Intermission Slate
   const args: string[] = [
     '-hide_banner',
     '-re',
@@ -383,7 +504,7 @@ export function buildBrbSlateFfmpegCommand(
     '-i',
     'sine=frequency=440:sample_rate=48000',
     '-af',
-    'volume=0.02',
+    `volume=0.02,${ASTATS_METADATA_FILTER}`,
     '-c:v',
     'libx264',
     '-preset',
@@ -412,6 +533,23 @@ export function buildBrbSlateFfmpegCommand(
     'tee',
     realTeeArg,
   ];
+
+  if (enablePreviewPipe) {
+    args.push(
+      '-map',
+      '0:v:0',
+      '-vf',
+      PREVIEW_PIPE_VF,
+      '-q:v',
+      '8',
+      '-an',
+      '-f',
+      'image2pipe',
+      '-vcodec',
+      'mjpeg',
+      'pipe:3'
+    );
+  }
 
   const displayCommand = `ffmpeg -re -f lavfi -i "smptehdbars=size=1280x720:rate=30" -re -f lavfi -i "sine=frequency=440:sample_rate=48000" -af "volume=0.02" -c:v libx264 -preset ultrafast -tune zerolatency -b:v 2500k -g 60 -c:a aac -b:a 128k -flags +global_header -f tee "${displayTeeArg}"`;
   return { args, displayCommand };

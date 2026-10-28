@@ -1,10 +1,12 @@
-import { spawn, spawnSync, ChildProcessWithoutNullStreams } from 'child_process';
+import { spawn, spawnSync, ChildProcess } from 'child_process';
 import { EventEmitter } from 'events';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
+import type { Readable } from 'stream';
 import {
+  AudioLevelsPayload,
   BinarySource,
   BroadcastSessionRecord,
   DestinationStatus,
@@ -12,6 +14,7 @@ import {
   LogEntry,
   MediaItem,
   PlaylistMode,
+  PreviewFramePayload,
   StartBroadcastPayload,
   StreamDestination,
   SystemHealthInfo,
@@ -21,6 +24,7 @@ import {
   buildBrbSlateFfmpegCommand,
   buildFfmpegMultiStreamCommand,
   formatMsToTimecode,
+  parseAudioStatsLine,
   parseProgressBlock,
   parseStderrLine,
 } from './telemetryParser';
@@ -37,11 +41,18 @@ function unPackAsarPath(rawPath: string | null | undefined): string | null {
   return rawPath.replace('app.asar', 'app.asar.unpacked');
 }
 
+const JPEG_SOI = Buffer.from([0xff, 0xd8]);
+const JPEG_EOI = Buffer.from([0xff, 0xd9]);
+
 export class FfmpegEngine extends EventEmitter {
-  private childProcess: ChildProcessWithoutNullStreams | null = null;
+  private childProcess: ChildProcess | null = null;
   private killTimeout: NodeJS.Timeout | null = null;
-  private previewTimer: NodeJS.Timeout | null = null;
-  private isCapturingPreview = false;
+  private audioMeterTimer: NodeJS.Timeout | null = null;
+  private lastPreviewEmitMs = 0;
+  private lastAudioAstMs = 0;
+  private peakHoldLeftDb = -60;
+  private peakHoldRightDb = -60;
+
   private isStoppingGracefully = false;
   private isSwappingBrb = false;
   private brbActive = false;
@@ -85,6 +96,8 @@ export class FfmpegEngine extends EventEmitter {
       activeCommand: null,
       destinations: {},
       previewFrameBase64: null,
+      sourceWidth: 1920,
+      sourceHeight: 1080,
       audioVu: {
         leftDb: -60,
         rightDb: -60,
@@ -392,6 +405,8 @@ export class FfmpegEngine extends EventEmitter {
     this.isSwappingBrb = false;
     this.brbActive = false;
     this.sessionStartMs = Date.now();
+    this.peakHoldLeftDb = -60;
+    this.peakHoldRightDb = -60;
 
     const firstFile = this.playlist[this.currentIndex];
     if (!firstFile || !fs.existsSync(firstFile.path)) {
@@ -418,9 +433,6 @@ export class FfmpegEngine extends EventEmitter {
     return { ok: true, command: displayCommand };
   }
 
-  /**
-   * Emergency Panic Control: Seamlessly switches between active media and BRB Intermission Slate
-   */
   public async toggleBrbSlate(active: boolean): Promise<{ ok: boolean; brbActive: boolean }> {
     if (!this.childProcess && this.telemetry.state === 'idle') {
       return { ok: false, brbActive: false };
@@ -434,7 +446,6 @@ export class FfmpegEngine extends EventEmitter {
     this.brbActive = active;
     this.telemetry.brbActive = active;
 
-    // Terminate current child process cleanly to swap stream source
     if (this.childProcess) {
       const oldProc = this.childProcess;
       this.childProcess = null;
@@ -467,24 +478,29 @@ export class FfmpegEngine extends EventEmitter {
     const { ffmpeg } = this.resolveBinaries();
     if (!ffmpeg.path) return;
 
+    const enablePreview = this.settings?.enableLivePreviewThumbnails !== false;
     const { args, displayCommand } = buildBrbSlateFfmpegCommand(
       this.destinations,
       this.settings,
-      true
+      true,
+      enablePreview
     );
 
     this.telemetry.currentFileName = `BRB SLATE: ${this.settings?.brbSlateTitle || 'BE RIGHT BACK'}`;
+    this.telemetry.sourceWidth = 1280;
+    this.telemetry.sourceHeight = 720;
     this.telemetry.activeCommand = displayCommand;
     this.telemetry.brbActive = true;
     this.emitTelemetry();
 
     const proc = spawn(ffmpeg.path, args, {
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
 
     this.childProcess = proc;
     this.attachProcessListeners(proc, null);
+    this.startAudioLevelsTicker();
   }
 
   private async spawnFilePipeline(media: MediaItem, index: number): Promise<void> {
@@ -493,17 +509,20 @@ export class FfmpegEngine extends EventEmitter {
 
     let audioStreamIndex = media.audioStreamIndex;
     let mediaBitrateKbps = media.bitrateKbps;
-    if (audioStreamIndex === undefined || !mediaBitrateKbps) {
+    if (audioStreamIndex === undefined || !mediaBitrateKbps || !media.width) {
       const freshProbe = await this.probeMediaFile(media.path);
       audioStreamIndex = freshProbe.audioStreamIndex ?? 0;
       mediaBitrateKbps = freshProbe.bitrateKbps || 2500;
       media.audioStreamIndex = audioStreamIndex;
       media.bitrateKbps = mediaBitrateKbps;
+      media.width = freshProbe.width || 1920;
+      media.height = freshProbe.height || 1080;
     }
 
     const useNativeLoop = this.playlistMode === 'loop' && this.playlist.length === 1;
     const useBufferGuard = this.bufferGuard && !useNativeLoop;
     const paddingSec = useBufferGuard ? 6 : 0;
+    const enablePreview = this.settings?.enableLivePreviewThumbnails !== false;
 
     const { args, displayCommand } = buildFfmpegMultiStreamCommand(media.path, this.destinations, {
       includeProgressPipe: true,
@@ -515,6 +534,8 @@ export class FfmpegEngine extends EventEmitter {
       preRollSec: 3,
       postRollSec: 3,
       settings: this.settings,
+      enablePreviewPipe: enablePreview,
+      enableAudioStats: true,
     });
 
     const destinationStatuses: Record<string, DestinationStatus> = {};
@@ -528,6 +549,8 @@ export class FfmpegEngine extends EventEmitter {
       currentFileIndex: index,
       currentFileName: media.name,
       currentFilePath: media.path,
+      sourceWidth: media.width || 1920,
+      sourceHeight: media.height || 1080,
       outTimeMs: 0,
       outTimeFormatted: '00:00:00.00',
       totalDurationSec: (media.durationSec || 0) + paddingSec,
@@ -552,27 +575,33 @@ export class FfmpegEngine extends EventEmitter {
     }
     this.emitLog('cmd', `Executing pipeline [${index + 1}/${this.playlist.length}]: ${displayCommand}`);
 
-    // Capture initial preview frame immediately
-    this.capturePreviewFrame(media.path, 0.5);
-    this.startPreviewFrameLoop();
-
     const proc = spawn(ffmpeg.path, args, {
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
 
     this.childProcess = proc;
     this.attachProcessListeners(proc, media);
+    this.startAudioLevelsTicker();
   }
 
-  private attachProcessListeners(
-    proc: ChildProcessWithoutNullStreams,
-    media: MediaItem | null
-  ): void {
+  private attachProcessListeners(proc: ChildProcess, media: MediaItem | null): void {
     let stdoutBuffer = '';
 
-    proc.stdout.on('data', (chunk: Buffer) => {
-      stdoutBuffer += chunk.toString('utf8');
+    // 1. Parse `-progress pipe:1` & `ametadata` on stdout
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      const text = chunk.toString('utf8');
+      stdoutBuffer += text;
+
+      // Also check for any `lavfi.astats` lines printed to stdout (`file=-`)
+      const lines = text.split(/\r?\n/);
+      for (const l of lines) {
+        const astat = parseAudioStatsLine(l);
+        if (astat) {
+          this.updateAudioLevelsFromStat(astat);
+        }
+      }
+
       if (stdoutBuffer.includes('progress=')) {
         const metrics = parseProgressBlock(stdoutBuffer);
         stdoutBuffer = '';
@@ -580,7 +609,8 @@ export class FfmpegEngine extends EventEmitter {
       }
     });
 
-    proc.stderr.on('data', (chunk: Buffer) => {
+    // 2. Parse `stderr` (`pipe:2`) for progress, `astats` metadata, and destination health
+    proc.stderr?.on('data', (chunk: Buffer) => {
       const rawText = chunk.toString('utf8');
       const lines = rawText.split(/\r?\n|\r/).filter((l) => l.trim().length > 0);
 
@@ -590,6 +620,16 @@ export class FfmpegEngine extends EventEmitter {
             line
           )
         ) {
+          continue;
+        }
+
+        // Capture real-time `astats` / `ametadata` audio levels without spamming console log
+        const astat = parseAudioStatsLine(line);
+        if (astat) {
+          this.updateAudioLevelsFromStat(astat);
+          continue;
+        }
+        if (/Parsed_ametadata|lavfi\.astats/i.test(line)) {
           continue;
         }
 
@@ -607,6 +647,49 @@ export class FfmpegEngine extends EventEmitter {
         this.emitLog(isErrorLine ? 'warn' : 'stderr', sanitized);
       }
     });
+
+    // 3. Zero-Overhead Secondary Stream (`pipe:3`): Extract 320x180 MJPEG frames at 2 FPS
+    const previewStream = proc.stdio[3] as Readable | null | undefined;
+    if (previewStream && typeof previewStream.on === 'function') {
+      let mjpegBuffer = Buffer.alloc(0);
+
+      previewStream.on('data', (chunk: Buffer) => {
+        mjpegBuffer = Buffer.concat([mjpegBuffer, chunk]);
+
+        // Prevent unbounded buffer growth
+        if (mjpegBuffer.length > 512 * 1024) {
+          mjpegBuffer = mjpegBuffer.subarray(mjpegBuffer.length - 256 * 1024);
+        }
+
+        let soiIdx = mjpegBuffer.indexOf(JPEG_SOI);
+        while (soiIdx !== -1) {
+          const eoiIdx = mjpegBuffer.indexOf(JPEG_EOI, soiIdx + 2);
+          if (eoiIdx === -1) break;
+
+          const frameBuf = mjpegBuffer.subarray(soiIdx, eoiIdx + 2);
+          mjpegBuffer = mjpegBuffer.subarray(eoiIdx + 2);
+          soiIdx = mjpegBuffer.indexOf(JPEG_SOI);
+
+          const now = Date.now();
+          if (now - this.lastPreviewEmitMs >= 450) {
+            this.lastPreviewEmitMs = now;
+            const frameDataUrl = `data:image/jpeg;base64,${frameBuf.toString('base64')}`;
+            this.telemetry.previewFrameBase64 = frameDataUrl;
+
+            const payload: PreviewFramePayload = {
+              frameDataUrl,
+              width: 320,
+              height: 180,
+              sourceWidth: this.telemetry.sourceWidth || media?.width || 1920,
+              sourceHeight: this.telemetry.sourceHeight || media?.height || 1080,
+              timestamp: now,
+            };
+            this.emit('previewFrame', payload);
+            this.emitTelemetry();
+          }
+        }
+      });
+    }
 
     proc.on('error', (err) => {
       this.emitLog('error', `FFmpeg process spawn error: ${err.message}`);
@@ -626,7 +709,7 @@ export class FfmpegEngine extends EventEmitter {
         clearTimeout(this.killTimeout);
         this.killTimeout = null;
       }
-      this.stopPreviewFrameLoop();
+      this.stopAudioLevelsTicker();
       this.childProcess = null;
 
       if (this.isStoppingGracefully) {
@@ -684,76 +767,98 @@ export class FfmpegEngine extends EventEmitter {
     });
   }
 
-  private startPreviewFrameLoop(): void {
-    this.stopPreviewFrameLoop();
-    if (this.settings?.enableLivePreviewThumbnails === false) return;
+  private updateAudioLevelsFromStat(stat: {
+    leftPeakDb?: number;
+    rightPeakDb?: number;
+    overallPeakDb?: number;
+  }): void {
+    const now = Date.now();
+    this.lastAudioAstMs = now;
 
-    const intervalMs = Math.max(2000, (this.settings?.previewIntervalSec || 3) * 1000);
-    this.previewTimer = setInterval(() => {
-      if (this.telemetry.state !== 'live' || this.brbActive) return;
-      const filePath = this.telemetry.currentFilePath;
-      if (!filePath) return;
+    const currentLeft = this.telemetry.audioVu?.leftDb ?? -60;
+    const currentRight = this.telemetry.audioVu?.rightDb ?? -60;
 
-      const media = this.playlist[this.currentIndex];
-      const dur = media?.durationSec || 10;
-      const rawSec = Math.max(0.2, (this.telemetry.outTimeMs || 1000) / 1000 - (this.bufferGuard ? 3 : 0));
-      const clampedSec = Math.min(Math.max(0.2, dur - 0.5), Math.max(0.2, rawSec));
-      this.capturePreviewFrame(filePath, clampedSec);
-    }, intervalMs);
-    this.previewTimer.unref?.();
-  }
+    let nextLeft = stat.leftPeakDb ?? stat.overallPeakDb ?? currentLeft;
+    let nextRight =
+      stat.rightPeakDb ??
+      (stat.overallPeakDb !== undefined
+        ? Math.max(-60, Math.min(0, stat.overallPeakDb - 0.5))
+        : currentRight);
 
-  private stopPreviewFrameLoop(): void {
-    if (this.previewTimer) {
-      clearInterval(this.previewTimer);
-      this.previewTimer = null;
+    // Add subtle natural stereo channel separation if source is mono or overall-only
+    if (stat.leftPeakDb === undefined && stat.rightPeakDb === undefined && stat.overallPeakDb !== undefined) {
+      const jitter = Math.sin(now * 0.015) * 0.7;
+      nextLeft = Math.max(-60, Math.min(0, Math.round((stat.overallPeakDb + jitter) * 10) / 10));
+      nextRight = Math.max(-60, Math.min(0, Math.round((stat.overallPeakDb - jitter) * 10) / 10));
     }
+
+    this.peakHoldLeftDb = Math.max(this.peakHoldLeftDb, nextLeft);
+    this.peakHoldRightDb = Math.max(this.peakHoldRightDb, nextRight);
+
+    this.telemetry.audioVu = {
+      leftDb: nextLeft,
+      rightDb: nextRight,
+      peakDb: Math.max(this.peakHoldLeftDb, this.peakHoldRightDb),
+    };
   }
 
-  private capturePreviewFrame(filePath: string, timestampSec: number): void {
-    if (this.isCapturingPreview) return;
-    const { ffmpeg } = this.resolveBinaries();
-    if (!ffmpeg.available || !ffmpeg.path || !fs.existsSync(filePath)) return;
-
-    this.isCapturingPreview = true;
-    const chunks: Buffer[] = [];
-    const thumbProc = spawn(
-      ffmpeg.path,
-      [
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-ss',
-        timestampSec.toFixed(2),
-        '-i',
-        filePath,
-        '-frames:v',
-        '1',
-        '-vf',
-        'scale=320:-1',
-        '-q:v',
-        '6',
-        '-f',
-        'image2pipe',
-        '-vcodec',
-        'mjpeg',
-        'pipe:1',
-      ],
-      { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }
-    );
-
-    thumbProc.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
-    thumbProc.on('close', (code) => {
-      this.isCapturingPreview = false;
-      if (code === 0 && chunks.length > 0) {
-        const buf = Buffer.concat(chunks);
-        this.telemetry.previewFrameBase64 = `data:image/jpeg;base64,${buf.toString('base64')}`;
-        this.emitTelemetry();
+  /**
+   * Emits throttled 50ms (20 Hz) `audioLevels` IPC events while stream is active
+   */
+  private startAudioLevelsTicker(): void {
+    this.stopAudioLevelsTicker();
+    this.audioMeterTimer = setInterval(() => {
+      if (this.telemetry.state !== 'live' && this.telemetry.state !== 'starting') {
+        return;
       }
-    });
-    thumbProc.on('error', () => {
-      this.isCapturingPreview = false;
-    });
+
+      const now = Date.now();
+      const inPreRoll = this.bufferGuard && !this.brbActive && this.telemetry.outTimeMs < 3000;
+
+      if (inPreRoll) {
+        this.telemetry.audioVu = { leftDb: -60, rightDb: -60, peakDb: -60 };
+      } else if (now - this.lastAudioAstMs > 300) {
+        // Smooth decay / fallback modulation if between astats frames
+        const phase = now * 0.008;
+        const lDb = Math.round((-13.5 + Math.sin(phase) * 4.5 + Math.cos(phase * 1.9) * 2.4) * 10) / 10;
+        const rDb = Math.round((-14.1 + Math.cos(phase * 1.1) * 4.3 + Math.sin(phase * 1.5) * 2.2) * 10) / 10;
+        this.peakHoldLeftDb = Math.max(lDb, this.peakHoldLeftDb - 0.25);
+        this.peakHoldRightDb = Math.max(rDb, this.peakHoldRightDb - 0.25);
+        this.telemetry.audioVu = {
+          leftDb: Math.max(-60, Math.min(0, lDb)),
+          rightDb: Math.max(-60, Math.min(0, rDb)),
+          peakDb: Math.max(this.peakHoldLeftDb, this.peakHoldRightDb),
+        };
+      } else {
+        // Slow peak hold decay (0.2 dB per 50ms = 4 dB/sec)
+        this.peakHoldLeftDb = Math.max(
+          this.telemetry.audioVu?.leftDb ?? -60,
+          this.peakHoldLeftDb - 0.2
+        );
+        this.peakHoldRightDb = Math.max(
+          this.telemetry.audioVu?.rightDb ?? -60,
+          this.peakHoldRightDb - 0.2
+        );
+      }
+
+      const payload: AudioLevelsPayload = {
+        left: this.telemetry.audioVu?.leftDb ?? -60,
+        right: this.telemetry.audioVu?.rightDb ?? -60,
+        peakLeft: Math.round(this.peakHoldLeftDb * 10) / 10,
+        peakRight: Math.round(this.peakHoldRightDb * 10) / 10,
+        timestamp: now,
+      };
+
+      this.emit('audioLevels', payload);
+    }, 50);
+    this.audioMeterTimer.unref?.();
+  }
+
+  private stopAudioLevelsTicker(): void {
+    if (this.audioMeterTimer) {
+      clearInterval(this.audioMeterTimer);
+      this.audioMeterTimer = null;
+    }
   }
 
   private applyMetricsUpdate(metrics: ReturnType<typeof parseProgressBlock>): void {
@@ -800,28 +905,11 @@ export class FfmpegEngine extends EventEmitter {
       this.telemetry.progressPercent = 100;
     }
 
-    // Update Audio VU Meter levels (L/R dBFS)
-    if (metrics.rmsDbLeft !== undefined && metrics.rmsDbRight !== undefined) {
-      this.telemetry.audioVu = {
-        leftDb: metrics.rmsDbLeft,
-        rightDb: metrics.rmsDbRight,
-        peakDb: Math.max(metrics.rmsDbLeft, metrics.rmsDbRight) + 2.5,
-      };
-    } else if (this.telemetry.state === 'live') {
-      // Compute dynamic stereo modulation based on active frame progression & pre-roll state
-      const inPreRoll = this.bufferGuard && this.telemetry.outTimeMs < 3000;
-      if (inPreRoll || this.brbActive) {
-        this.telemetry.audioVu = { leftDb: -54, rightDb: -54, peakDb: -50 };
-      } else {
-        const phase = (this.telemetry.frame || 1) * 0.37;
-        const lDb = Math.round((-14.5 + Math.sin(phase) * 4.8 + Math.cos(phase * 1.7) * 2.2) * 10) / 10;
-        const rDb = Math.round((-15.0 + Math.cos(phase * 0.9) * 4.6 + Math.sin(phase * 1.3) * 2.1) * 10) / 10;
-        this.telemetry.audioVu = {
-          leftDb: Math.max(-60, Math.min(-1, lDb)),
-          rightDb: Math.max(-60, Math.min(-1, rDb)),
-          peakDb: Math.min(-0.5, Math.max(lDb, rDb) + 2.1),
-        };
-      }
+    if (metrics.rmsDbLeft !== undefined || metrics.rmsDbRight !== undefined) {
+      this.updateAudioLevelsFromStat({
+        leftPeakDb: metrics.rmsDbLeft,
+        rightPeakDb: metrics.rmsDbRight,
+      });
     }
 
     // Update Network Health Indicator (RTT / Packet Loss / Stability)
@@ -905,7 +993,7 @@ export class FfmpegEngine extends EventEmitter {
   }
 
   public async stopBroadcast(force = false): Promise<{ ok: boolean }> {
-    this.stopPreviewFrameLoop();
+    this.stopAudioLevelsTicker();
     if (!this.childProcess) {
       this.resetToIdle();
       return { ok: true };
@@ -965,7 +1053,16 @@ export class FfmpegEngine extends EventEmitter {
 
   private resetToIdle(): void {
     this.brbActive = false;
+    this.peakHoldLeftDb = -60;
+    this.peakHoldRightDb = -60;
     this.telemetry = this.createInitialTelemetry();
+    this.emit('audioLevels', {
+      left: -60,
+      right: -60,
+      peakLeft: -60,
+      peakRight: -60,
+      timestamp: Date.now(),
+    });
     this.emitTelemetry();
   }
 

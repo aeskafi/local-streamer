@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-2;
 import {
   Activity,
   AlertOctagon,
@@ -7,20 +6,27 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
-  Eye,
   Gauge,
   Layers,
-  Radio,
   Terminal,
   Trash2,
-  Volume2,
   Wifi,
   Zap,
 } from 'lucide-react';
-import { LogEntry, StreamDestination, TelemetrySnapshot } from '../types/ipc';
+import {
+  AudioLevelsPayload,
+  LogEntry,
+  PreviewFramePayload,
+  StreamDestination,
+  TelemetrySnapshot,
+} from '../types/ipc';
+import { LivePreviewCanvas } from './hud/LivePreviewCanvas';
+import { AudioVUMeter } from './hud/AudioVUMeter';
 
 interface LiveConsoleMonitorProps {
   telemetry: TelemetrySnapshot;
+  previewFrame: PreviewFramePayload | null;
+  audioLevels: AudioLevelsPayload | null;
   destinations: StreamDestination[];
   logs: LogEntry[];
   brbSlateTitle?: string;
@@ -37,13 +43,10 @@ function formatTotalSeconds(sec: number): string {
   return [hrs, mins, secs].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-function dbToPercent(db: number): number {
-  const clamped = Math.max(-60, Math.min(0, db));
-  return Math.round(((clamped + 60) / 60) * 100);
-}
-
 export const LiveConsoleMonitor: React.FC<LiveConsoleMonitorProps> = ({
   telemetry,
+  previewFrame,
+  audioLevels,
   destinations,
   logs,
   brbSlateTitle = 'BE RIGHT BACK',
@@ -85,11 +88,6 @@ export const LiveConsoleMonitor: React.FC<LiveConsoleMonitorProps> = ({
   const bitrateGaugePercent = Math.min(100, Math.round((telemetry.bitrateKbps / 8000) * 100));
   const fpsGaugePercent = Math.min(100, Math.round((telemetry.fps / 60) * 100));
 
-  const leftDb = telemetry.audioVu?.leftDb ?? -60;
-  const rightDb = telemetry.audioVu?.rightDb ?? -60;
-  const leftPct = isLive ? dbToPercent(leftDb) : 0;
-  const rightPct = isLive ? dbToPercent(rightDb) : 0;
-
   const net = telemetry.networkHealth || {
     rttMs: 0,
     packetLossPercent: 0,
@@ -115,7 +113,7 @@ export const LiveConsoleMonitor: React.FC<LiveConsoleMonitorProps> = ({
           <div className="flex items-center gap-2">
             <Activity className="w-4 h-4 text-emerald-400" />
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-              Real-Time FFmpeg Telemetry & Studio Monitor
+              Real-Time FFmpeg Telemetry HUD
             </h2>
           </div>
 
@@ -144,94 +142,47 @@ export const LiveConsoleMonitor: React.FC<LiveConsoleMonitorProps> = ({
           </div>
         </div>
 
-        {/* Top Row: Live Preview Canvas (Left) + 4 Telemetry Cards & VU / Network Health (Right) */}
+        {/* Top Row: Live Preview Canvas (Left 5 Cols) + 4 Telemetry Cards, VU Meter & Network Health (Right 7 Cols) */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 mb-3">
-          {/* Live Video Preview Monitor Canvas */}
-          <div className="xl:col-span-5 rounded-md bg-slate-950 border border-slate-800 overflow-hidden relative flex flex-col justify-between min-h-[168px]">
-            {brbActive ? (
-              <div className="flex-1 flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-amber-950/60 via-slate-950 to-rose-950/50">
-                <span className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[10px] font-bold uppercase mb-2">
-                  INTERMISSION SLATE ON AIR
-                </span>
-                <div className="text-sm font-bold text-amber-300 tracking-wider">
-                  {brbSlateTitle}
-                </div>
-                <div className="text-[10px] text-slate-400 mt-1">{brbSlateSubtitle}</div>
-              </div>
-            ) : telemetry.previewFrameBase64 && isLive ? (
-              <img
-                src={telemetry.previewFrameBase64}
-                alt="Live FFmpeg Frame Preview"
-                className="w-full h-[142px] object-cover bg-black"
-              />
-            ) : (
-              <div className="flex-1 flex flex-col items-center justify-center p-4 text-center bg-[radial-gradient(circle_at_center,#111827_0%,#05070b_100%)]">
-                <Eye className="w-6 h-6 text-slate-600 mb-1.5" />
-                <span className="text-[11px] text-slate-400 font-semibold">
-                  {isLive ? 'Capturing Live Frame...' : 'Live Output Preview Canvas'}
-                </span>
-                <span className="text-[10px] text-slate-500 mt-0.5">
-                  Extracts low-overhead keyframes every 3s while live
-                </span>
-              </div>
-            )}
+          {/* Left: Zero-Overhead 16:9 Live Video Preview Confidence Monitor */}
+          <div className="xl:col-span-5 flex flex-col justify-between gap-2">
+            <LivePreviewCanvas
+              streamState={telemetry.state}
+              previewFrame={previewFrame}
+              fallbackFrameBase64={telemetry.previewFrameBase64}
+              sourceWidth={telemetry.sourceWidth}
+              sourceHeight={telemetry.sourceHeight}
+              outTimeFormatted={telemetry.outTimeFormatted}
+              brbActive={brbActive}
+              brbSlateTitle={brbSlateTitle}
+              brbSlateSubtitle={brbSlateSubtitle}
+            />
 
-            {/* Top Overlay Pill */}
-            <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-none">
-              <span
-                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase flex items-center gap-1.5 ${
-                  brbActive
-                    ? 'bg-amber-500 text-slate-950'
-                    : isLive
-                      ? 'bg-rose-600/90 text-white'
-                      : 'bg-slate-900/90 text-slate-400 border border-slate-700'
-                }`}
-              >
-                <Radio className="w-3 h-3" />
-                {brbActive ? 'SLATE' : isLive ? 'ON AIR' : 'STANDBY'}
-              </span>
-
-              <span className="px-2 py-0.5 rounded bg-black/75 border border-slate-800 text-[10px] text-emerald-300">
-                {telemetry.outTimeFormatted}
-              </span>
-            </div>
-
-            {/* Bottom Audio VU Stereo Meter Strip inside Preview Monitor */}
-            <div className="px-2.5 py-1.5 bg-[#07090e] border-t border-slate-800/90 space-y-1">
-              <div className="flex items-center justify-between text-[9px] text-slate-400">
-                <span className="flex items-center gap-1">
-                  <Volume2 className="w-3 h-3 text-emerald-400" />
-                  <span>STEREO VU METER</span>
-                </span>
-                <span>
-                  L: <strong className="text-emerald-300">{leftDb.toFixed(1)} dB</strong> • R:{' '}
-                  <strong className="text-emerald-300">{rightDb.toFixed(1)} dB</strong>
+            {/* Elapsed / Total Duration Progress Bar */}
+            <div className="p-2 rounded-md bg-slate-950/90 border border-slate-800/90">
+              <div className="flex items-center justify-between text-[11px] mb-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-slate-400">TIMECODE:</span>
+                  <span className="text-emerald-300 font-bold">{telemetry.outTimeFormatted}</span>
+                  <span className="text-slate-600">/</span>
+                  <span className="text-slate-400">
+                    {formatTotalSeconds(telemetry.totalDurationSec)}
+                  </span>
+                </div>
+                <span className="text-cyan-300 font-bold">
+                  {telemetry.progressPercent.toFixed(1)}%
                 </span>
               </div>
-              {/* Left Channel Bar */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[9px] text-slate-500 w-3">L</span>
-                <div className="flex-1 h-1.5 bg-slate-900 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500 transition-all duration-200"
-                    style={{ width: `${leftPct}%` }}
-                  />
-                </div>
-              </div>
-              {/* Right Channel Bar */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[9px] text-slate-500 w-3">R</span>
-                <div className="flex-1 h-1.5 bg-slate-900 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-rose-500 transition-all duration-200"
-                    style={{ width: `${rightPct}%` }}
-                  />
-                </div>
+              <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300"
+                  style={{ width: `${telemetry.progressPercent}%` }}
+                />
               </div>
             </div>
           </div>
 
-          {/* Right 7 Cols: 4 Telemetry Cards + Network Health Strip */}
+          {/* Right 7 Cols: 4 Telemetry Cards + Dual-Channel Audio VU Meter + Network Health Strip */}
           <div className="xl:col-span-7 flex flex-col justify-between gap-2.5">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {/* Bitrate Meter */}
@@ -303,6 +254,14 @@ export const LiveConsoleMonitor: React.FC<LiveConsoleMonitorProps> = ({
               </div>
             </div>
 
+            {/* Real-Time Dual-Channel Segmented LED Audio VU Meter */}
+            <AudioVUMeter
+              streamState={telemetry.state}
+              audioLevels={audioLevels}
+              fallbackLeftDb={telemetry.audioVu?.leftDb}
+              fallbackRightDb={telemetry.audioVu?.rightDb}
+            />
+
             {/* Network Health Indicator Strip */}
             <div className="p-2.5 rounded-md bg-slate-950/90 border border-slate-800/90 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
@@ -333,29 +292,6 @@ export const LiveConsoleMonitor: React.FC<LiveConsoleMonitorProps> = ({
                     {isLive ? `${net.packetLossPercent.toFixed(1)}%` : '0.0%'}
                   </strong>
                 </span>
-              </div>
-            </div>
-
-            {/* Elapsed / Total Duration Progress Bar */}
-            <div className="p-2.5 rounded-md bg-slate-950/90 border border-slate-800/90">
-              <div className="flex items-center justify-between text-[11px] mb-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-slate-400">TIMECODE:</span>
-                  <span className="text-emerald-300 font-bold">{telemetry.outTimeFormatted}</span>
-                  <span className="text-slate-600">/</span>
-                  <span className="text-slate-400">
-                    {formatTotalSeconds(telemetry.totalDurationSec)}
-                  </span>
-                </div>
-                <span className="text-cyan-300 font-bold">
-                  {telemetry.progressPercent.toFixed(1)}%
-                </span>
-              </div>
-              <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300"
-                  style={{ width: `${telemetry.progressPercent}%` }}
-                />
               </div>
             </div>
           </div>
@@ -401,7 +337,7 @@ export const LiveConsoleMonitor: React.FC<LiveConsoleMonitorProps> = ({
       </section>
 
       {/* Collapsible Raw Terminal Log View */}
-      <section className="bg-[#080a0f] border border-slate-800/90 rounded-lg flex-1 flex flex-col overflow-hidden font-mono min-h-[200px]">
+      <section className="bg-[#080a0f] border border-slate-800/90 rounded-lg flex-1 flex flex-col overflow-hidden font-mono min-h-[190px]">
         <div className="px-4 py-2 bg-[#0b0e15] border-b border-slate-800/90 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Terminal className="w-4 h-4 text-emerald-400" />
@@ -481,7 +417,7 @@ export const LiveConsoleMonitor: React.FC<LiveConsoleMonitorProps> = ({
         {!isTerminalCollapsed && (
           <div className="flex-1 p-3 overflow-y-auto space-y-1 text-xs leading-relaxed select-text">
             {filteredLogs.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-slate-500 py-10">
+              <div className="h-full flex flex-col items-center justify-center text-slate-500 py-8">
                 <Terminal className="w-7 h-7 mb-2 text-slate-600" />
                 <p>
                   FFmpeg telemetry console ready. Press "Go Live Now" to initiate stream pipeline.

@@ -70,6 +70,23 @@ export interface AudioVuLevels {
   peakDb: number;
 }
 
+export interface AudioLevelsPayload {
+  left: number; // -60 to 0 dBFS
+  right: number; // -60 to 0 dBFS
+  peakLeft: number;
+  peakRight: number;
+  timestamp: number;
+}
+
+export interface PreviewFramePayload {
+  frameDataUrl: string;
+  width: number;
+  height: number;
+  sourceWidth: number;
+  sourceHeight: number;
+  timestamp: number;
+}
+
 export type NetworkStabilityStatus = 'excellent' | 'good' | 'degraded' | 'offline';
 
 export interface NetworkHealthMetrics {
@@ -97,6 +114,8 @@ export interface TelemetrySnapshot {
   activeCommand: string | null;
   destinations: Record<string, DestinationStatus>;
   previewFrameBase64?: string | null;
+  sourceWidth?: number;
+  sourceHeight?: number;
   audioVu?: AudioVuLevels;
   networkHealth?: NetworkHealthMetrics;
   brbActive?: boolean;
@@ -298,4 +317,6 @@ export interface ElectronBridgeAPI {
   onScheduleTick: (callback: (schedule: ScheduleConfig) => void) => () => void;
   onScheduleTriggered: (callback: () => void) => () => void;
   onOAuthUpdated: (callback: (accounts: Record<OAuthProvider, ConnectedAccount>) => void) => () => void;
+  onPreviewFrame: (callback: (payload: PreviewFramePayload) => void) => () => void;
+  onAudioLevels: (callback: (payload: AudioLevelsPayload) => void) => () => void;
 }

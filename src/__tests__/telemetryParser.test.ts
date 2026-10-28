@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import path from 'path';
 import {
+  ASTATS_METADATA_FILTER,
   buildBrbSlateFfmpegCommand,
   buildFfmpegMultiStreamCommand,
   buildTeeMuxerArgument,
   formatMsToTimecode,
+  parseAudioStatsLine,
   parseProgressBlock,
   parseStderrLine,
   parseTimecodeToMs,
+  PREVIEW_PIPE_VF,
 } from '../../electron/telemetryParser';
 import { FfmpegEngine } from '../../electron/ffmpegEngine';
 import { decryptTokenPayload, encryptTokenPayload } from '../../electron/auth/oauthServer';
@@ -170,6 +173,38 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
     const categories = await searchTwitchCategoriesCatalog('Science');
     expect(categories.length).toBeGreaterThan(0);
     expect(categories[0].name).toContain('Science');
+  });
+
+  it('attaches pipe:3 MJPEG confidence preview and astats audio metadata while keeping -c:v copy intact', () => {
+    const destinations: StreamDestination[] = [
+      {
+        id: 'yt',
+        platform: 'youtube',
+        name: 'YouTube Live',
+        rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+        streamKey: 'yt-secret-key-1234',
+        enabled: true,
+        status: 'idle',
+      },
+    ];
+
+    const { args } = buildFfmpegMultiStreamCommand('/videos/sample.mp4', destinations, {
+      bufferGuard: false,
+      enablePreviewPipe: true,
+      enableAudioStats: true,
+    });
+
+    expect(args).toContain('copy');
+    expect(args).toContain(PREVIEW_PIPE_VF);
+    expect(args).toContain('pipe:3');
+    expect(args.join(' ')).toContain(ASTATS_METADATA_FILTER);
+
+    const parsedL = parseAudioStatsLine('[Parsed_ametadata_1] lavfi.astats.1.Peak_level=-11.4');
+    const parsedR = parseAudioStatsLine('lavfi.astats.2.Peak_level=-3.2');
+    const parsedInf = parseAudioStatsLine('lavfi.astats.Overall.Peak_level=-inf');
+    expect(parsedL?.leftPeakDb).toBe(-11.4);
+    expect(parsedR?.rightPeakDb).toBe(-3.2);
+    expect(parsedInf?.overallPeakDb).toBe(-60);
   });
 
   it('resolves host FFmpeg/FFprobe binaries and probes video metadata', async () => {

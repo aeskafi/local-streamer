@@ -33,6 +33,8 @@ export const App: React.FC = () => {
     sessionHistory,
     settings,
     telemetry,
+    previewFrame,
+    audioLevels,
     logs,
     commandPreview,
     lastError,
@@ -131,6 +133,8 @@ export const App: React.FC = () => {
               <div className="lg:col-span-7 flex flex-col overflow-hidden min-h-0">
                 <LiveConsoleMonitor
                   telemetry={telemetry}
+                  previewFrame={previewFrame}
+                  audioLevels={audioLevels}
                   destinations={destinations}
                   logs={logs}
                   brbSlateTitle={settings.brbSlateTitle}
