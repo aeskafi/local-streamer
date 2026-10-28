@@ -142,7 +142,7 @@ local-streamer/
 ### 1. Clone & Install Dependencies
 
 ```bash
-git clone <your-private-repo-url>
+git clone https://github.com/aeskafi/local-streamer.git
 cd local-streamer
 npm install
 ```
