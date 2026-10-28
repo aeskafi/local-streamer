@@ -5,6 +5,7 @@ import { PlaylistManager } from './components/PlaylistManager';
 import { DestinationMatrix } from './components/DestinationMatrix';
 import { LiveConsoleMonitor } from './components/LiveConsoleMonitor';
 import { BottomActionBar } from './components/BottomActionBar';
+import { StudioToastContainer } from './components/StudioToast';
 import { BroadcastHubView } from './views/BroadcastHubView';
 import { IntegrationsView } from './views/IntegrationsView';
 import { AnalyticsView } from './views/AnalyticsView';
@@ -41,6 +42,8 @@ export const App: React.FC = () => {
     setLastError,
     preFlightWarningPrompt,
     setPreFlightWarningPrompt,
+    toasts,
+    dismissToast,
     addFilesViaDialog,
     addDroppedFiles,
     addFileByPath,
@@ -100,9 +103,9 @@ export const App: React.FC = () => {
 
         <div className="flex-1 overflow-hidden min-h-0">
           {activeTab === 'studio' && (
-            <main className="h-full grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 overflow-hidden min-h-0">
+            <main className="h-full grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 overflow-hidden min-h-0">
               {/* Left Column: Playlist Queue Builder + Multi-Platform Destinations & Scheduler */}
-              <div className="lg:col-span-5 flex flex-col gap-3 overflow-y-auto pr-1 min-h-0">
+              <div className="lg:col-span-5 flex flex-col gap-4 overflow-y-auto pr-1 min-h-0">
                 <PlaylistManager
                   playlist={playlist}
                   playlistMode={playlistMode}
@@ -196,6 +199,9 @@ export const App: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Studio Toast Micro-Interaction Feedback */}
+      <StudioToastContainer toasts={toasts} onDismiss={dismissToast} />
 
       {/* Persistent Bottom Broadcast Action Bar */}
       <BottomActionBar

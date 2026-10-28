@@ -12,6 +12,7 @@ export interface SystemHealthInfo {
   ffmpegPath: string | null;
   ffmpegSource: BinarySource;
   ffmpegVersion: string;
+  availableEncoders?: string[];
   ffprobeAvailable: boolean;
   ffprobePath: string | null;
   ffprobeSource: BinarySource;
@@ -317,6 +318,7 @@ export interface ElectronBridgeAPI {
   onScheduleTick: (callback: (schedule: ScheduleConfig) => void) => () => void;
   onScheduleTriggered: (callback: () => void) => () => void;
   onOAuthUpdated: (callback: (accounts: Record<OAuthProvider, ConnectedAccount>) => void) => () => void;
+  onAuthStateUpdated?: (callback: (accounts: Record<OAuthProvider, ConnectedAccount>) => void) => () => void;
   onPreviewFrame: (callback: (payload: PreviewFramePayload) => void) => () => void;
   onAudioLevels: (callback: (payload: AudioLevelsPayload) => void) => () => void;
 }

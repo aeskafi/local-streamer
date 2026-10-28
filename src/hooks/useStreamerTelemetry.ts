@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { StudioToastItem } from '../components/StudioToast';
 import {
   AudioLevelsPayload,
   BroadcastMetadata,
@@ -205,7 +206,7 @@ export function useStreamerTelemetry() {
   const [systemHealth, setSystemHealth] = useState<SystemHealthInfo>(INITIAL_HEALTH);
   const [playlist, setPlaylist] = useState<MediaItem[]>([]);
   const [playlistMode, setPlaylistModeState] = useState<PlaylistMode>('sequential');
-  const [bufferGuard, setBufferGuardState] = useState<boolean>(true);
+  const [bufferGuard, setBufferGuardState] = useState<boolean>(false);
   const [destinations, setDestinations] = useState<StreamDestination[]>(INITIAL_DESTINATIONS);
   const [schedule, setSchedule] = useState<ScheduleConfig>({
     enabled: false,
@@ -229,8 +230,29 @@ export function useStreamerTelemetry() {
   const [lastError, setLastError] = useState<string | null>(null);
   const [preFlightWarningPrompt, setPreFlightWarningPrompt] = useState<string | null>(null);
   const [isProbing, setIsProbing] = useState<boolean>(false);
+  const [toasts, setToasts] = useState<StudioToastItem[]>([]);
 
   const hydratedRef = useRef(false);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (
+      title: string,
+      description?: string,
+      variant: StudioToastItem['variant'] = 'info',
+      durationMs = 4200
+    ) => {
+      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, title, description, variant }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, durationMs);
+    },
+    []
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -283,8 +305,25 @@ export function useStreamerTelemetry() {
         });
       });
       const unsubScheduleTick = api.onScheduleTick((sched) => setSchedule(sched));
+      const handleAccountUpdate = (updatedAccs: Record<OAuthProvider, ConnectedAccount>) => {
+        setAccountsState(updatedAccs);
+        const yt = updatedAccs.youtube;
+        const tw = updatedAccs.twitch;
+        if (yt?.connected || tw?.connected) {
+          const activeAcc = yt?.connected ? yt : tw;
+          pushToast(
+            'Token Cached',
+            `Connected ${activeAcc.displayName} (${activeAcc.handle}) via encrypted OS vault.`,
+            'success'
+          );
+        }
+      };
+
       const unsubOAuth = api.onOAuthUpdated
-        ? api.onOAuthUpdated((updatedAccs) => setAccountsState(updatedAccs))
+        ? api.onOAuthUpdated(handleAccountUpdate)
+        : () => {};
+      const unsubAuthState = api.onAuthStateUpdated
+        ? api.onAuthStateUpdated(handleAccountUpdate)
         : () => {};
       const unsubPreviewFrame = api.onPreviewFrame
         ? api.onPreviewFrame((payload) => setPreviewFrame(payload))
@@ -302,6 +341,7 @@ export function useStreamerTelemetry() {
         unsubLog();
         unsubScheduleTick();
         unsubOAuth();
+        unsubAuthState();
         unsubPreviewFrame();
         unsubAudioLevels();
         clearInterval(healthTimer);
@@ -370,6 +410,26 @@ export function useStreamerTelemetry() {
       }
     });
     sse.addEventListener('oauthUpdated', (e: MessageEvent) => {
+      try {
+        const updatedAccs: Record<OAuthProvider, ConnectedAccount> = JSON.parse(e.data);
+        setAccountsState(updatedAccs);
+        const activeAcc = updatedAccs.youtube?.connected
+          ? updatedAccs.youtube
+          : updatedAccs.twitch?.connected
+            ? updatedAccs.twitch
+            : null;
+        if (activeAcc) {
+          pushToast(
+            'Token Cached',
+            `Connected ${activeAcc.displayName} (${activeAcc.handle}) via encrypted OS vault.`,
+            'success'
+          );
+        }
+      } catch {
+        // Ignore
+      }
+    });
+    sse.addEventListener('auth:state-updated', (e: MessageEvent) => {
       try {
         setAccountsState(JSON.parse(e.data));
       } catch {
@@ -626,8 +686,15 @@ export function useStreamerTelemetry() {
     (enabled: boolean) => {
       setBufferGuardState(enabled);
       persistState({ bufferGuard: enabled });
+      pushToast(
+        enabled ? 'Transcode + Pad (+3s Guard) Enabled' : 'Pure Stream Copy (-c:v copy) Active',
+        enabled
+          ? 'Applies +3s pre-roll/post-roll video frame padding via H.264 re-encoding (uses CPU/GPU).'
+          : 'Zero video re-encoding on the primary broadcast stream.',
+        enabled ? 'warning' : 'success'
+      );
     },
-    [persistState]
+    [persistState, pushToast]
   );
 
   const updateDestination = useCallback(
@@ -752,12 +819,25 @@ export function useStreamerTelemetry() {
   }, [updateMetadata]);
 
   const syncMetadataNow = useCallback(async (): Promise<PreFlightSyncResult> => {
+    pushToast(
+      'Pushing Broadcast Metadata...',
+      'Syncing live title, description, category, and thumbnail to connected APIs.',
+      'loading',
+      2200
+    );
     const api = window.streamerAPI;
     if (api && api.syncBroadcastMetadata) {
       const res = await api.syncBroadcastMetadata(metadata);
       if (res.updatedDestinations) {
         setDestinations(res.updatedDestinations);
       }
+      pushToast(
+        res.ok ? 'Live Title Pushed' : 'Pre-Flight Sync Warning',
+        res.ok
+          ? `Updated broadcast metadata for "${metadata.title.slice(0, 44)}".`
+          : res.warningMessage || 'Check account connection status.',
+        res.ok ? 'success' : 'warning'
+      );
       return res;
     }
     const resp = await fetch('/api/metadata/sync', {
@@ -769,8 +849,15 @@ export function useStreamerTelemetry() {
     if (res.updatedDestinations) {
       setDestinations(res.updatedDestinations);
     }
+    pushToast(
+      res.ok ? 'Live Title Pushed' : 'Pre-Flight Sync Warning',
+      res.ok
+        ? `Updated broadcast metadata for "${metadata.title.slice(0, 44)}".`
+        : res.warningMessage || 'Check account connection status.',
+      res.ok ? 'success' : 'warning'
+    );
     return res;
-  }, [metadata]);
+  }, [metadata, pushToast]);
 
   const searchTwitchCategories = useCallback(
     async (query: string): Promise<TwitchCategoryOption[]> => {
@@ -786,60 +873,87 @@ export function useStreamerTelemetry() {
   );
 
   // --- OAuth 2.0 & Accounts Actions ---
-  const startOAuthHandshake = useCallback(async (provider: OAuthProvider) => {
-    const api = window.streamerAPI;
-    if (api && api.startOAuthFlow) {
-      return api.startOAuthFlow(provider);
-    }
-    const resp = await fetch('/api/oauth/start', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider }),
-    });
-    const data = await resp.json();
-    if (data?.authUrl) {
-      window.open(data.authUrl, '_blank', 'noopener,noreferrer');
-    }
-    return data;
-  }, []);
+  const startOAuthHandshake = useCallback(
+    async (provider: OAuthProvider) => {
+      pushToast(
+        provider === 'youtube' ? 'Connecting to Google...' : 'Connecting to Twitch...',
+        'Listening on local loopback 127.0.0.1:8989 for OAuth 2.0 callback.',
+        'loading',
+        3500
+      );
+      const api = window.streamerAPI;
+      if (api && api.startOAuthFlow) {
+        return api.startOAuthFlow(provider);
+      }
+      const resp = await fetch('/api/oauth/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider }),
+      });
+      const data = await resp.json();
+      if (data?.authUrl) {
+        window.open(data.authUrl, '_blank', 'noopener,noreferrer');
+      }
+      return data;
+    },
+    [pushToast]
+  );
 
-  const disconnectOAuthAccount = useCallback(async (provider: OAuthProvider) => {
-    const api = window.streamerAPI;
-    if (api && api.disconnectOAuthAccount) {
-      const updated = await api.disconnectOAuthAccount(provider);
-      setAccountsState(updated);
-      return;
-    }
-    const resp = await fetch('/api/oauth/disconnect', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider }),
-    });
-    if (resp.ok) {
-      setAccountsState(await resp.json());
-    }
-  }, []);
+  const disconnectOAuthAccount = useCallback(
+    async (provider: OAuthProvider) => {
+      const api = window.streamerAPI;
+      if (api && api.disconnectOAuthAccount) {
+        const updated = await api.disconnectOAuthAccount(provider);
+        setAccountsState(updated);
+        pushToast(
+          'Account Disconnected',
+          `Cleared cached ${provider === 'youtube' ? 'YouTube' : 'Twitch'} OAuth token from vault.`,
+          'info'
+        );
+        return;
+      }
+      const resp = await fetch('/api/oauth/disconnect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider }),
+      });
+      if (resp.ok) {
+        setAccountsState(await resp.json());
+        pushToast(
+          'Account Disconnected',
+          `Cleared cached ${provider === 'youtube' ? 'YouTube' : 'Twitch'} OAuth token from vault.`,
+          'info'
+        );
+      }
+    },
+    [pushToast]
+  );
 
-  const refreshOAuthToken = useCallback(async (provider: OAuthProvider) => {
-    const api = window.streamerAPI;
-    if (api && api.refreshOAuthToken) {
-      const res = await api.refreshOAuthToken(provider);
+  const refreshOAuthToken = useCallback(
+    async (provider: OAuthProvider) => {
+      const api = window.streamerAPI;
+      if (api && api.refreshOAuthToken) {
+        const res = await api.refreshOAuthToken(provider);
+        if (res.account) {
+          setAccountsState((prev) => ({ ...prev, [provider]: res.account! }));
+          pushToast('Token Cached', `Refreshed ${res.account.displayName} OAuth token.`, 'success');
+        }
+        return res;
+      }
+      const resp = await fetch('/api/oauth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider }),
+      });
+      const res = await resp.json();
       if (res.account) {
-        setAccountsState((prev) => ({ ...prev, [provider]: res.account! }));
+        setAccountsState((prev) => ({ ...prev, [provider]: res.account }));
+        pushToast('Token Cached', `Refreshed ${res.account.displayName} OAuth token.`, 'success');
       }
       return res;
-    }
-    const resp = await fetch('/api/oauth/refresh', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider }),
-    });
-    const res = await resp.json();
-    if (res.account) {
-      setAccountsState((prev) => ({ ...prev, [provider]: res.account }));
-    }
-    return res;
-  }, []);
+    },
+    [pushToast]
+  );
 
   const updateOAuthCredentials = useCallback(
     (patch: Partial<OAuthClientCredentials>) => {
@@ -980,6 +1094,9 @@ export function useStreamerTelemetry() {
     setLastError,
     preFlightWarningPrompt,
     setPreFlightWarningPrompt,
+    toasts,
+    pushToast,
+    dismissToast,
     addFilesViaDialog,
     addDroppedFiles,
     addFileByPath,

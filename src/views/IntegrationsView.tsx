@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   Eye,
   EyeOff,
@@ -59,6 +61,7 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
   const [lastAuthUrl, setLastAuthUrl] = useState<string | null>(null);
   const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
   const [showSecrets, setShowSecrets] = useState(false);
+  const [devDrawerOpen, setDevDrawerOpen] = useState(false);
 
   const handleConnect = async (provider: OAuthProvider) => {
     setConnectingProvider(provider);
@@ -88,42 +91,53 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
 
   const ytAcc = accounts.youtube;
   const twAcc = accounts.twitch;
+  const loopbackPort = oauthCredentials.loopbackPort || 8989;
 
   return (
-    <div className="h-full overflow-y-auto p-4 space-y-4 font-mono">
+    <div className="h-full overflow-y-auto p-5 space-y-5 font-sans">
       {/* Header Banner */}
-      <div className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
+      <div className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-3xl">
+          <div className="flex items-center gap-2.5">
             <KeyRound className="w-4 h-4 text-emerald-400" />
-            <h1 className="text-sm font-bold uppercase tracking-wider text-slate-100">
-              Integrations & OAuth 2.0 Account Hub
+            <h1 className="text-base font-semibold tracking-tight text-zinc-100">
+              Integrations & OAuth 2.0 Account Vault
             </h1>
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Connect YouTube Live and Twitch via the local loopback listener (
-            <code>127.0.0.1:{oauthCredentials.loopbackPort || 8989}</code>) or configure direct
-            RTMP/RTMPS ingest keys. Tokens are encrypted with Electron <code>safeStorage</code>.
+          <p className="text-[13px] text-zinc-300 mt-1.5 leading-relaxed">
+            Authenticate YouTube Live and Twitch via the embedded loopback server (
+            <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-200">
+              127.0.0.1:{loopbackPort}
+            </code>
+            ) or configure direct RTMP/RTMPS ingest keys. Refresh tokens are encrypted at rest via{' '}
+            <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-emerald-300">
+              safeStorage
+            </code>
+            .
           </p>
         </div>
 
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded bg-emerald-950/40 border border-emerald-500/40 text-xs text-emerald-300">
-          <ShieldCheck className="w-4 h-4" />
-          <span>OS Keychain Token Encryption Active</span>
+        <div className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-zinc-950/90 border border-zinc-800 text-[13px] text-zinc-200">
+          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+          <span>OS Keychain Token Vault Active</span>
         </div>
       </div>
 
       {lastAuthUrl && (
-        <div className="bg-cyan-950/30 border border-cyan-500/40 rounded-lg px-4 py-2.5 flex items-center justify-between text-xs text-cyan-200">
-          <span>
-            Loopback OAuth listener active. If your browser did not open automatically, click to
-            complete authorization:
-          </span>
+        <div className="bg-zinc-900/90 border border-sky-500/40 rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px] text-zinc-200">
+          <div className="flex items-center gap-2.5">
+            <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
+            <span>
+              Loopback OAuth listener ready on{' '}
+              <code className="font-mono text-xs text-sky-300">127.0.0.1:{loopbackPort}</code>. If
+              your browser did not open automatically, click to authorize:
+            </span>
+          </div>
           <a
             href={lastAuthUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center gap-1 px-3 py-1 rounded bg-cyan-500 text-slate-950 font-bold uppercase hover:bg-cyan-400"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600/80 text-zinc-100 font-medium text-xs transition-colors"
           >
             <span>Open OAuth Consent</span>
             <ExternalLink className="w-3.5 h-3.5" />
@@ -132,65 +146,78 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
       )}
 
       {/* OAuth 2.0 Platform Cards: YouTube & Twitch */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* YouTube OAuth Card */}
-        <section className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 flex flex-col justify-between space-y-4">
-          <div className="space-y-3">
+        <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-3.5">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-lg bg-rose-500/15 border border-rose-500/40 flex items-center justify-center text-rose-400">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-center text-rose-400">
                   <Youtube className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-xs font-bold uppercase text-slate-100">
+                  <h2 className="text-sm font-semibold text-zinc-100">
                     YouTube Live Data API v3
                   </h2>
-                  <span className="text-[11px] text-slate-400">
-                    OAuth 2.0 Loopback • Auto-Broadcast & Stream Key Binding
+                  <span className="text-[13px] text-zinc-400">
+                    Live Broadcasts • Stream Key Binding • Custom Thumbnails
                   </span>
                 </div>
               </div>
 
               <span
-                className={`px-2.5 py-0.5 rounded border text-[10px] font-bold uppercase ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium ${
                   ytAcc?.connected
-                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                    : 'bg-slate-900 border-slate-800 text-slate-400'
+                    ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-400'
                 }`}
               >
-                {ytAcc?.connected ? 'CONNECTED' : 'DISCONNECTED'}
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    ytAcc?.connected ? 'bg-emerald-500' : 'bg-zinc-600'
+                  }`}
+                />
+                <span>{ytAcc?.connected ? 'Connected' : 'Not Connected'}</span>
               </span>
             </div>
 
             {ytAcc?.connected ? (
-              <div className="p-3.5 rounded-lg bg-slate-950 border border-slate-800 space-y-2.5">
+              <div className="p-4 rounded-lg bg-zinc-950/90 border border-zinc-800/90 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-rose-500/20 border border-rose-500/50 flex items-center justify-center text-rose-300 font-bold text-sm">
-                      {ytAcc.displayName.slice(0, 2).toUpperCase()}
-                    </div>
+                    {ytAcc.avatarUrl ? (
+                      <img
+                        src={ytAcc.avatarUrl}
+                        alt={ytAcc.displayName}
+                        className="w-10 h-10 rounded-full border border-zinc-700 object-cover"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-700 flex items-center justify-center text-zinc-200 font-semibold text-sm">
+                        {ytAcc.displayName.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
                     <div>
-                      <div className="text-xs font-bold text-slate-100">{ytAcc.displayName}</div>
-                      <div className="text-[11px] text-slate-400">{ytAcc.handle}</div>
+                      <div className="text-sm font-semibold text-zinc-100">{ytAcc.displayName}</div>
+                      <div className="text-[13px] text-zinc-400 font-mono">{ytAcc.handle}</div>
                     </div>
                   </div>
 
                   <div className="text-right">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-semibold">
-                      <Users className="w-3 h-3" />
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 text-xs font-medium">
+                      <Users className="w-3.5 h-3.5 text-rose-400" />
                       {ytAcc.subscriberOrFollowerCount}
                     </span>
-                    <span className="block text-[10px] text-slate-500 mt-1">
+                    <span className="block text-xs text-zinc-400 mt-1 font-mono">
                       Vault: {ytAcc.encryptionBackend}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/80">
+                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-zinc-800/80">
                   {ytAcc.scopes.map((s) => (
                     <span
                       key={s}
-                      className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-400"
+                      className="font-mono text-xs px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800/80 text-zinc-300"
                     >
                       {s}
                     </span>
@@ -198,24 +225,25 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="p-3.5 rounded-lg bg-slate-950/70 border border-slate-800/80 text-xs text-slate-400 leading-relaxed">
-                Connect your YouTube account to automatically create/update live broadcasts, push
-                16:9 thumbnails, toggle Auto-Start/Auto-Stop, and fetch your primary RTMP stream key.
+              <div className="p-4 rounded-lg bg-zinc-950/60 border border-zinc-800/80 text-[13px] text-zinc-300 leading-relaxed">
+                Connect your YouTube channel to automatically create or bind live broadcasts, upload
+                16:9 thumbnails via <code className="font-mono text-xs text-zinc-200">thumbnails.set</code>,
+                and retrieve your primary RTMP stream key.
               </div>
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800/80">
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-zinc-800/80">
             {ytAcc?.connected ? (
               <>
                 <button
                   type="button"
                   onClick={() => handleRefresh('youtube')}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs cursor-pointer"
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-100 text-[13px] font-medium transition-colors cursor-pointer"
                 >
                   <RefreshCw
-                    className={`w-3.5 h-3.5 ${
-                      refreshingProvider === 'youtube' ? 'animate-spin' : ''
+                    className={`w-3.5 h-3.5 text-zinc-400 ${
+                      refreshingProvider === 'youtube' ? 'animate-spin text-emerald-400' : ''
                     }`}
                   />
                   <span>Refresh Token</span>
@@ -223,7 +251,7 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onDisconnectOAuth('youtube')}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-rose-300 text-xs cursor-pointer"
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-rose-950/40 border border-zinc-700/80 hover:border-rose-500/40 text-zinc-300 hover:text-rose-300 text-[13px] font-medium transition-colors cursor-pointer"
                 >
                   <Unlink className="w-3.5 h-3.5" />
                   <span>Disconnect</span>
@@ -234,13 +262,19 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
                 type="button"
                 disabled={connectingProvider === 'youtube'}
                 onClick={() => handleConnect('youtube')}
-                className="w-full py-2 px-4 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
+                className="w-full py-2.5 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 hover:border-zinc-600 text-zinc-100 font-medium text-[13px] flex items-center justify-between transition-all cursor-pointer group"
               >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>
-                  {connectingProvider === 'youtube'
-                    ? 'Starting Loopback Listener...'
-                    : 'Connect YouTube Account (OAuth 2.0)'}
+                <span className="flex items-center gap-2.5">
+                  <Youtube className="w-4 h-4 text-rose-400 group-hover:scale-105 transition-transform" />
+                  <span>
+                    {connectingProvider === 'youtube'
+                      ? 'Connecting to Google Loopback...'
+                      : 'Connect YouTube Channel (OAuth 2.0)'}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1.5 text-xs text-zinc-400 group-hover:text-zinc-200">
+                  <span className="w-2 h-2 rounded-full bg-zinc-600 group-hover:bg-emerald-400 transition-colors" />
+                  <Link2 className="w-3.5 h-3.5" />
                 </span>
               </button>
             )}
@@ -248,63 +282,76 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
         </section>
 
         {/* Twitch OAuth Card */}
-        <section className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 flex flex-col justify-between space-y-4">
-          <div className="space-y-3">
+        <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-3.5">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-lg bg-purple-500/15 border border-purple-500/40 flex items-center justify-center text-purple-400">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-center text-purple-400">
                   <Tv className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-xs font-bold uppercase text-slate-100">
+                  <h2 className="text-sm font-semibold text-zinc-100">
                     Twitch Helix Broadcast API
                   </h2>
-                  <span className="text-[11px] text-slate-400">
-                    OAuth 2.0 Loopback • Category Search, Stream Tags & Ingest Key
+                  <span className="text-[13px] text-zinc-400">
+                    Channel Metadata • Game Categories • Stream Key Discovery
                   </span>
                 </div>
               </div>
 
               <span
-                className={`px-2.5 py-0.5 rounded border text-[10px] font-bold uppercase ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium ${
                   twAcc?.connected
-                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                    : 'bg-slate-900 border-slate-800 text-slate-400'
+                    ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+                    : 'bg-zinc-950 border-zinc-800 text-zinc-400'
                 }`}
               >
-                {twAcc?.connected ? 'CONNECTED' : 'DISCONNECTED'}
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    twAcc?.connected ? 'bg-emerald-500' : 'bg-zinc-600'
+                  }`}
+                />
+                <span>{twAcc?.connected ? 'Connected' : 'Not Connected'}</span>
               </span>
             </div>
 
             {twAcc?.connected ? (
-              <div className="p-3.5 rounded-lg bg-slate-950 border border-slate-800 space-y-2.5">
+              <div className="p-4 rounded-lg bg-zinc-950/90 border border-zinc-800/90 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-purple-500/20 border border-purple-500/50 flex items-center justify-center text-purple-300 font-bold text-sm">
-                      {twAcc.displayName.slice(0, 2).toUpperCase()}
-                    </div>
+                    {twAcc.avatarUrl ? (
+                      <img
+                        src={twAcc.avatarUrl}
+                        alt={twAcc.displayName}
+                        className="w-10 h-10 rounded-full border border-zinc-700 object-cover"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-700 flex items-center justify-center text-zinc-200 font-semibold text-sm">
+                        {twAcc.displayName.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
                     <div>
-                      <div className="text-xs font-bold text-slate-100">{twAcc.displayName}</div>
-                      <div className="text-[11px] text-slate-400">{twAcc.handle}</div>
+                      <div className="text-sm font-semibold text-zinc-100">{twAcc.displayName}</div>
+                      <div className="text-[13px] text-zinc-400 font-mono">{twAcc.handle}</div>
                     </div>
                   </div>
 
                   <div className="text-right">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-purple-300 text-[10px] font-semibold">
-                      <Radio className="w-3 h-3" />
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 text-xs font-medium">
+                      <Radio className="w-3.5 h-3.5 text-purple-400" />
                       {twAcc.subscriberOrFollowerCount}
                     </span>
-                    <span className="block text-[10px] text-slate-500 mt-1">
+                    <span className="block text-xs text-zinc-400 mt-1 font-mono">
                       Vault: {twAcc.encryptionBackend}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/80">
+                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-zinc-800/80">
                   {twAcc.scopes.map((s) => (
                     <span
                       key={s}
-                      className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-400"
+                      className="font-mono text-xs px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800/80 text-zinc-300"
                     >
                       {s}
                     </span>
@@ -312,24 +359,25 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="p-3.5 rounded-lg bg-slate-950/70 border border-slate-800/80 text-xs text-slate-400 leading-relaxed">
-                Connect your Twitch account to synchronize stream titles, Game/Category IDs, custom
-                tags, and automatically fetch your Twitch ingest stream key.
+              <div className="p-4 rounded-lg bg-zinc-950/60 border border-zinc-800/80 text-[13px] text-zinc-300 leading-relaxed">
+                Connect your Twitch account to synchronize live stream titles, Game/Category IDs,
+                custom tags via <code className="font-mono text-xs text-zinc-200">PATCH /helix/channels</code>,
+                and auto-fill your ingest stream key.
               </div>
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800/80">
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-zinc-800/80">
             {twAcc?.connected ? (
               <>
                 <button
                   type="button"
                   onClick={() => handleRefresh('twitch')}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs cursor-pointer"
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-100 text-[13px] font-medium transition-colors cursor-pointer"
                 >
                   <RefreshCw
-                    className={`w-3.5 h-3.5 ${
-                      refreshingProvider === 'twitch' ? 'animate-spin' : ''
+                    className={`w-3.5 h-3.5 text-zinc-400 ${
+                      refreshingProvider === 'twitch' ? 'animate-spin text-emerald-400' : ''
                     }`}
                   />
                   <span>Refresh Token</span>
@@ -337,7 +385,7 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onDisconnectOAuth('twitch')}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-rose-300 text-xs cursor-pointer"
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-rose-950/40 border border-zinc-700/80 hover:border-rose-500/40 text-zinc-300 hover:text-rose-300 text-[13px] font-medium transition-colors cursor-pointer"
                 >
                   <Unlink className="w-3.5 h-3.5" />
                   <span>Disconnect</span>
@@ -348,13 +396,19 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
                 type="button"
                 disabled={connectingProvider === 'twitch'}
                 onClick={() => handleConnect('twitch')}
-                className="w-full py-2 px-4 rounded bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
+                className="w-full py-2.5 px-4 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 hover:border-zinc-600 text-zinc-100 font-medium text-[13px] flex items-center justify-between transition-all cursor-pointer group"
               >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>
-                  {connectingProvider === 'twitch'
-                    ? 'Starting Loopback Listener...'
-                    : 'Connect Twitch Account (OAuth 2.0)'}
+                <span className="flex items-center gap-2.5">
+                  <Tv className="w-4 h-4 text-purple-400 group-hover:scale-105 transition-transform" />
+                  <span>
+                    {connectingProvider === 'twitch'
+                      ? 'Connecting to Twitch Loopback...'
+                      : 'Connect Twitch Channel (OAuth 2.0)'}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1.5 text-xs text-zinc-400 group-hover:text-zinc-200">
+                  <span className="w-2 h-2 rounded-full bg-zinc-600 group-hover:bg-emerald-400 transition-colors" />
+                  <Link2 className="w-3.5 h-3.5" />
                 </span>
               </button>
             )}
@@ -363,45 +417,50 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
       </div>
 
       {/* Direct RTMP / RTMPS Ingest Destinations & Stream Keys */}
-      <section className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 space-y-3">
-        <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
-          <div className="flex items-center gap-2">
-            <Server className="w-4 h-4 text-cyan-400" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-              RTMP / RTMPS Ingest Endpoints & Stream Keys (Offline-Ready)
-            </h2>
+      <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Server className="w-4 h-4 text-sky-400" />
+              <h2 className="text-sm font-semibold text-zinc-100">
+                RTMP / RTMPS Ingest Endpoints & Stream Keys
+              </h2>
+            </div>
+            <p className="text-[13px] text-zinc-400 mt-0.5">
+              Configure manual stream keys or verify auto-discovered keys bound to the FFmpeg tee muxer.
+            </p>
           </div>
 
           <button
             type="button"
             onClick={onAddCustomDestination}
-            className="flex items-center gap-1.5 px-3 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-300 text-xs font-semibold cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-100 text-[13px] font-medium transition-colors cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4 text-emerald-400" />
             <span>Add Custom RTMP Target</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {destinations.map((dest) => {
             const revealed = Boolean(revealedKeys[dest.id]);
             return (
               <div
                 key={dest.id}
-                className="p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-2.5"
+                className="p-4 rounded-lg bg-zinc-950/90 border border-zinc-800/90 space-y-3"
               >
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
                     <input
                       type="checkbox"
                       checked={dest.enabled}
                       onChange={(e) =>
                         onUpdateDestination(dest.id, { enabled: e.target.checked })
                       }
-                      className="accent-emerald-500 w-4 h-4"
+                      className="accent-emerald-500 w-4 h-4 cursor-pointer"
                     />
-                    <span className="text-xs font-bold text-slate-100">{dest.name}</span>
-                    <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-900 text-slate-400">
+                    <span className="text-sm font-semibold text-zinc-100">{dest.name}</span>
+                    <span className="font-mono text-xs uppercase px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300">
                       {dest.platform}
                     </span>
                   </div>
@@ -410,30 +469,31 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onRemoveDestination(dest.id)}
-                      className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                      className="text-zinc-400 hover:text-rose-400 p-1 rounded transition-colors cursor-pointer"
+                      title="Remove custom target"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   )}
                 </div>
 
                 <div>
-                  <label className="text-[10px] text-slate-500 uppercase block mb-1">
+                  <label className="text-xs font-medium text-zinc-300 block mb-1">
                     Ingest Server URL
                   </label>
                   <input
                     type="text"
                     value={dest.rtmpUrl}
                     onChange={(e) => onUpdateDestination(dest.id, { rtmpUrl: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-xs text-slate-200"
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 font-mono text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[10px] text-slate-500 uppercase block mb-1">
+                  <label className="text-xs font-medium text-zinc-300 block mb-1">
                     Stream Key
                   </label>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     <input
                       type={revealed ? 'text' : 'password'}
                       value={dest.streamKey}
@@ -441,17 +501,18 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
                         onUpdateDestination(dest.id, { streamKey: e.target.value })
                       }
                       placeholder="Paste RTMP stream key..."
-                      className="flex-1 px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-xs text-slate-200"
+                      className="flex-1 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => toggleRevealKey(dest.id)}
-                      className="p-1.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
+                      className="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-zinc-100 transition-colors cursor-pointer"
+                      title={revealed ? 'Mask stream key' : 'Reveal stream key'}
                     >
                       {revealed ? (
-                        <EyeOff className="w-3.5 h-3.5" />
+                        <EyeOff className="w-4 h-4" />
                       ) : (
-                        <Eye className="w-3.5 h-3.5" />
+                        <Eye className="w-4 h-4" />
                       )}
                     </button>
                   </div>
@@ -462,99 +523,132 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
         </div>
       </section>
 
-      {/* Developer OAuth 2.0 Client Credentials Configuration */}
-      <section className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 space-y-3">
-        <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
-          <div className="flex items-center gap-2">
-            <Lock className="w-4 h-4 text-amber-400" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-              Developer OAuth 2.0 API Client Credentials (Optional)
-            </h2>
+      {/* Collapsible Drawer: Advanced Developer OAuth 2.0 Client Credentials */}
+      <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setDevDrawerOpen((v) => !v)}
+          className="w-full p-5 flex items-center justify-between text-left hover:bg-zinc-900/80 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-center text-amber-400">
+              <Lock className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-100">
+                Advanced Developer OAuth 2.0 Overrides (Optional)
+              </h2>
+              <p className="text-[13px] text-zinc-400">
+                Supply custom Google Cloud or Twitch Developer Client IDs, or use the built-in Zero-Config Loopback Handshake.
+              </p>
+            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setShowSecrets((v) => !v)}
-            className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1 cursor-pointer"
-          >
-            {showSecrets ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            <span>{showSecrets ? 'Hide Secrets' : 'Show Secrets'}</span>
-          </button>
-        </div>
-
-        <p className="text-[11px] text-slate-400">
-          Provide your Google Cloud Console or Twitch Developer Portal OAuth 2.0 credentials to perform
-          live remote API exchanges. When left blank, LocalStreamer uses its built-in{' '}
-          <strong className="text-emerald-300">Zero-Config Local Loopback Handshake</strong> on{' '}
-          <code>http://127.0.0.1:{oauthCredentials.loopbackPort || 8989}/oauth/callback</code>.
-        </p>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <div>
-            <label className="text-[10px] text-slate-400 uppercase block mb-1">
-              YouTube OAuth Client ID
-            </label>
-            <input
-              type="text"
-              value={oauthCredentials.youtubeClientId}
-              onChange={(e) => onUpdateCredentials({ youtubeClientId: e.target.value })}
-              placeholder="xxxx.apps.googleusercontent.com"
-              className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200"
-            />
+          <div className="flex items-center gap-2 text-xs font-medium text-zinc-300">
+            <span>{devDrawerOpen ? 'Collapse' : 'Configure'}</span>
+            {devDrawerOpen ? (
+              <ChevronDown className="w-4 h-4 text-zinc-400" />
+            ) : (
+              <ChevronRight className="w-4 h-4 text-zinc-400" />
+            )}
           </div>
+        </button>
 
-          <div>
-            <label className="text-[10px] text-slate-400 uppercase block mb-1">
-              YouTube OAuth Client Secret
-            </label>
-            <input
-              type={showSecrets ? 'text' : 'password'}
-              value={oauthCredentials.youtubeClientSecret}
-              onChange={(e) => onUpdateCredentials({ youtubeClientSecret: e.target.value })}
-              placeholder="GOCSPX-..."
-              className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200"
-            />
-          </div>
+        {devDrawerOpen && (
+          <div className="px-5 pb-5 pt-2 border-t border-zinc-800/80 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[13px] text-zinc-300 leading-relaxed max-w-3xl">
+                When left blank, LocalStreamer uses its built-in{' '}
+                <strong className="text-emerald-300 font-medium">
+                  Zero-Config Local Loopback Handshake
+                </strong>{' '}
+                on{' '}
+                <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-200">
+                  http://127.0.0.1:{loopbackPort}/oauth2callback
+                </code>
+                .
+              </p>
 
-          <div>
-            <label className="text-[10px] text-slate-400 uppercase block mb-1">
-              Twitch Helix Client ID
-            </label>
-            <input
-              type="text"
-              value={oauthCredentials.twitchClientId}
-              onChange={(e) => onUpdateCredentials({ twitchClientId: e.target.value })}
-              placeholder="Twitch Application Client ID"
-              className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200"
-            />
-          </div>
+              <button
+                type="button"
+                onClick={() => setShowSecrets((v) => !v)}
+                className="text-[13px] text-zinc-300 hover:text-zinc-100 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 cursor-pointer"
+              >
+                {showSecrets ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <span>{showSecrets ? 'Hide Secrets' : 'Show Secrets'}</span>
+              </button>
+            </div>
 
-          <div>
-            <label className="text-[10px] text-slate-400 uppercase block mb-1">
-              Twitch Helix Client Secret
-            </label>
-            <input
-              type={showSecrets ? 'text' : 'password'}
-              value={oauthCredentials.twitchClientSecret}
-              onChange={(e) => onUpdateCredentials({ twitchClientSecret: e.target.value })}
-              placeholder="Twitch Application Secret"
-              className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200"
-            />
-          </div>
-        </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
+                  YouTube OAuth Client ID
+                </label>
+                <input
+                  type="text"
+                  value={oauthCredentials.youtubeClientId}
+                  onChange={(e) => onUpdateCredentials({ youtubeClientId: e.target.value })}
+                  placeholder="xxxx.apps.googleusercontent.com"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
+                />
+              </div>
 
-        <div className="flex items-center justify-between pt-2 text-[11px] text-slate-400">
-          <div className="flex items-center gap-2">
-            <span>Loopback Redirect URI:</span>
-            <code className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-emerald-300">
-              http://127.0.0.1:{oauthCredentials.loopbackPort || 8989}/oauth/callback
-            </code>
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
+                  YouTube OAuth Client Secret
+                </label>
+                <input
+                  type={showSecrets ? 'text' : 'password'}
+                  value={oauthCredentials.youtubeClientSecret}
+                  onChange={(e) => onUpdateCredentials({ youtubeClientSecret: e.target.value })}
+                  placeholder="GOCSPX-..."
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
+                  Twitch Helix Client ID
+                </label>
+                <input
+                  type="text"
+                  value={oauthCredentials.twitchClientId}
+                  onChange={(e) => onUpdateCredentials({ twitchClientId: e.target.value })}
+                  placeholder="Twitch Application Client ID"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
+                  Twitch Helix Client Secret
+                </label>
+                <input
+                  type={showSecrets ? 'text' : 'password'}
+                  value={oauthCredentials.twitchClientSecret}
+                  onChange={(e) => onUpdateCredentials({ twitchClientSecret: e.target.value })}
+                  placeholder="Twitch Application Secret"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[13px] text-zinc-300">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>Loopback Redirect URIs:</span>
+                <code className="font-mono text-xs px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-emerald-300">
+                  http://127.0.0.1:{loopbackPort}/oauth2callback
+                </code>
+                <code className="font-mono text-xs px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-purple-300">
+                  http://127.0.0.1:{loopbackPort}/twitch/callback
+                </code>
+              </div>
+              <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-medium">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Auto-saved to local state store</span>
+              </div>
+            </div>
           </div>
-          <div className="flex items-center gap-1.5 text-emerald-400">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Auto-saved to local state store</span>
-          </div>
-        </div>
+        )}
       </section>
     </div>
   );

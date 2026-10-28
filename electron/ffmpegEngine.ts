@@ -25,6 +25,7 @@ import {
   buildFfmpegMultiStreamCommand,
   formatMsToTimecode,
   parseAudioStatsLine,
+  parseAvailableEncodersOutput,
   parseProgressBlock,
   parseStderrLine,
 } from './telemetryParser';
@@ -59,15 +60,17 @@ export class FfmpegEngine extends EventEmitter {
 
   private playlist: MediaItem[] = [];
   private playlistMode: PlaylistMode = 'single';
-  private bufferGuard = true;
+  private bufferGuard = false;
   private destinations: StreamDestination[] = [];
   private settings?: GlobalEngineSettings;
   private streamTitle = 'Live Broadcast';
   private currentIndex = 0;
   private sessionStartMs = 0;
+  private hasRetriedSoftwareFallback = false;
 
   private resolvedFfmpeg: ResolvedBinary | null = null;
   private resolvedFfprobe: ResolvedBinary | null = null;
+  private cachedAvailableEncoders: string[] | null = null;
 
   private telemetry: TelemetrySnapshot = this.createInitialTelemetry();
   private lastCpuUsage = process.cpuUsage();
@@ -139,6 +142,45 @@ export class FfmpegEngine extends EventEmitter {
     });
 
     return { ffmpeg: this.resolvedFfmpeg, ffprobe: this.resolvedFfprobe };
+  }
+
+  /**
+   * Executes `ffmpeg -hide_banner -encoders` once on boot and caches supported encoders.
+   * Also verifies whether hardware encoders (`h264_vaapi`, `h264_nvenc`, etc.) are actually compiled in.
+   */
+  public getAvailableEncoders(forceRefresh = false): string[] {
+    if (!forceRefresh && this.cachedAvailableEncoders) {
+      return this.cachedAvailableEncoders;
+    }
+
+    const { ffmpeg } = this.resolveBinaries(forceRefresh);
+    if (!ffmpeg.available || !ffmpeg.path) {
+      this.cachedAvailableEncoders = ['libx264', 'aac'];
+      return this.cachedAvailableEncoders;
+    }
+
+    try {
+      const res = spawnSync(ffmpeg.path, ['-hide_banner', '-encoders'], {
+        encoding: 'utf8',
+        timeout: 8000,
+      });
+      if (res.status === 0 && res.stdout) {
+        const parsed = parseAvailableEncodersOutput(res.stdout);
+        // On Linux without a VA-API render node (/dev/dri/renderD128) or VAAPI hwdevice support,
+        // exclude h264_vaapi if it requires unconfigured hwupload filters
+        if (parsed.includes('h264_vaapi') && !fs.existsSync('/dev/dri/renderD128')) {
+          this.cachedAvailableEncoders = parsed.filter((e) => e !== 'h264_vaapi');
+        } else {
+          this.cachedAvailableEncoders = parsed.length > 0 ? parsed : ['libx264', 'aac'];
+        }
+        return this.cachedAvailableEncoders;
+      }
+    } catch {
+      // Fallback
+    }
+
+    this.cachedAvailableEncoders = ['libx264', 'aac'];
+    return this.cachedAvailableEncoders;
   }
 
   private detectBinary(binName: 'ffmpeg' | 'ffprobe', getBundledPath: () => string | null): ResolvedBinary {
@@ -220,6 +262,7 @@ export class FfmpegEngine extends EventEmitter {
       memoryTotalMb: Math.round(totalMem / (1024 * 1024)),
       platform: process.platform,
       arch: process.arch,
+      availableEncoders: this.getAvailableEncoders(),
     };
   }
 
@@ -396,7 +439,7 @@ export class FfmpegEngine extends EventEmitter {
 
     this.playlist = [...payload.playlist];
     this.playlistMode = payload.playlistMode;
-    this.bufferGuard = payload.bufferGuard ?? true;
+    this.bufferGuard = payload.bufferGuard ?? false;
     this.destinations = [...enabledDestinations];
     this.settings = payload.settings;
     this.streamTitle = payload.metadata?.title || 'Live Broadcast';
@@ -404,6 +447,7 @@ export class FfmpegEngine extends EventEmitter {
     this.isStoppingGracefully = false;
     this.isSwappingBrb = false;
     this.brbActive = false;
+    this.hasRetriedSoftwareFallback = false;
     this.sessionStartMs = Date.now();
     this.peakHoldLeftDb = -60;
     this.peakHoldRightDb = -60;
@@ -426,6 +470,7 @@ export class FfmpegEngine extends EventEmitter {
       preRollSec: 3,
       postRollSec: 3,
       settings: this.settings,
+      availableEncoders: this.getAvailableEncoders(),
     });
 
     this.spawnFilePipeline(firstFile, this.currentIndex);
@@ -524,7 +569,12 @@ export class FfmpegEngine extends EventEmitter {
     const paddingSec = useBufferGuard ? 6 : 0;
     const enablePreview = this.settings?.enableLivePreviewThumbnails !== false;
 
-    const { args, displayCommand } = buildFfmpegMultiStreamCommand(media.path, this.destinations, {
+    const {
+      args,
+      displayCommand,
+      requestedEncoder,
+      fellBackToSoftware,
+    } = buildFfmpegMultiStreamCommand(media.path, this.destinations, {
       includeProgressPipe: true,
       maskKeys: true,
       audioStreamIndex,
@@ -536,7 +586,15 @@ export class FfmpegEngine extends EventEmitter {
       settings: this.settings,
       enablePreviewPipe: enablePreview,
       enableAudioStats: true,
+      availableEncoders: this.getAvailableEncoders(),
     });
+
+    if (fellBackToSoftware && requestedEncoder) {
+      this.emitLog(
+        'warn',
+        `Hardware encoder '${requestedEncoder}' is not available in this FFmpeg build. Automatically falling back to software 'libx264' (-preset veryfast -tune zerolatency).`
+      );
+    }
 
     const destinationStatuses: Record<string, DestinationStatus> = {};
     for (const dest of this.destinations) {
@@ -587,6 +645,7 @@ export class FfmpegEngine extends EventEmitter {
 
   private attachProcessListeners(proc: ChildProcess, media: MediaItem | null): void {
     let stdoutBuffer = '';
+    let sawEncoderInitFailure = false;
 
     // 1. Parse `-progress pipe:1` & `ametadata` on stdout
     proc.stdout?.on('data', (chunk: Buffer) => {
@@ -641,8 +700,16 @@ export class FfmpegEngine extends EventEmitter {
 
         this.inspectDestinationHealthFromLog(line);
 
+        if (
+          /Unknown encoder|Error initializing output stream|No VAAPI support|Cannot load libcuda|Driver does not support|Device creation failed/i.test(
+            line
+          )
+        ) {
+          sawEncoderInitFailure = true;
+        }
+
         const isErrorLine =
-          /error|failed|connection refused|broken pipe|invalid/i.test(line) &&
+          /error|failed|connection refused|broken pipe|invalid|unknown encoder/i.test(line) &&
           !/onfail=ignore/i.test(line);
         this.emitLog(isErrorLine ? 'warn' : 'stderr', sanitized);
       }
@@ -754,6 +821,25 @@ export class FfmpegEngine extends EventEmitter {
         this.emitSessionCompletedRecord('completed');
         this.emit('eof', { lastFile: media.name });
         this.resetToIdle();
+        return;
+      }
+
+      if (
+        code !== 0 &&
+        media &&
+        !this.hasRetriedSoftwareFallback &&
+        (sawEncoderInitFailure || (this.settings?.hardwareAccel && this.settings.hardwareAccel !== 'software'))
+      ) {
+        this.hasRetriedSoftwareFallback = true;
+        const prevHw = this.settings?.hardwareAccel || 'hardware';
+        if (this.settings) {
+          this.settings = { ...this.settings, hardwareAccel: 'software' };
+        }
+        this.emitLog(
+          'warn',
+          `Hardware encoder (${prevHw}) failed initialization. Automatically falling back to software 'libx264' (-preset veryfast -tune zerolatency) and retrying broadcast...`
+        );
+        this.spawnFilePipeline(media, this.currentIndex);
         return;
       }
 

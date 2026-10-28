@@ -265,19 +265,67 @@ export function buildTeeMuxerArgument(destinations: StreamDestination[], maskKey
     .join('|');
 }
 
-function resolveVideoEncoder(hwAccel?: GlobalEngineSettings['hardwareAccel']): string {
+/**
+ * Parses `ffmpeg -encoders` stdout into a list of available encoder names
+ */
+export function parseAvailableEncodersOutput(stdout: string): string[] {
+  const encoders = new Set<string>();
+  const lines = stdout.split(/\r?\n/);
+  for (const raw of lines) {
+    // Typical line: " V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)"
+    const match = raw.match(/^\s*[VAS][.F][.S][.X][.B][.D]\s+([a-zA-Z0-9_-]+)\s+/);
+    if (match && match[1]) {
+      encoders.add(match[1]);
+    }
+  }
+  return Array.from(encoders);
+}
+
+/**
+ * Resolves the requested hardware encoder and gracefully falls back to `libx264`
+ * if the selected hardware encoder (`h264_vaapi`, `h264_nvenc`, etc.) is not supported.
+ */
+export function resolveVideoEncoder(
+  hwAccel?: GlobalEngineSettings['hardwareAccel'],
+  availableEncoders?: string[]
+): { encoder: string; requestedEncoder: string; fellBack: boolean } {
+  let requestedEncoder = 'libx264';
   switch (hwAccel) {
     case 'nvenc':
-      return 'h264_nvenc';
+      requestedEncoder = 'h264_nvenc';
+      break;
     case 'vaapi':
-      return 'h264_vaapi';
+      requestedEncoder = 'h264_vaapi';
+      break;
     case 'qsv':
-      return 'h264_qsv';
+      requestedEncoder = 'h264_qsv';
+      break;
     case 'videotoolbox':
-      return 'h264_videotoolbox';
+      requestedEncoder = 'h264_videotoolbox';
+      break;
     default:
-      return 'libx264';
+      requestedEncoder = 'libx264';
+      break;
   }
+
+  if (
+    requestedEncoder !== 'libx264' &&
+    Array.isArray(availableEncoders) &&
+    availableEncoders.length > 0 &&
+    !availableEncoders.includes(requestedEncoder)
+  ) {
+    return {
+      encoder: 'libx264',
+      requestedEncoder,
+      fellBack: true,
+    };
+  }
+
+  return {
+    encoder: requestedEncoder,
+    requestedEncoder,
+    fellBack: false,
+  };
 }
 
 export const PREVIEW_PIPE_VF = 'fps=2,scale=320:180:force_original_aspect_ratio=decrease';
@@ -302,8 +350,15 @@ export function buildFfmpegMultiStreamCommand(
     settings?: GlobalEngineSettings;
     enablePreviewPipe?: boolean;
     enableAudioStats?: boolean;
+    availableEncoders?: string[];
   }
-): { args: string[]; displayCommand: string } {
+): {
+  args: string[];
+  displayCommand: string;
+  resolvedEncoder?: string;
+  requestedEncoder?: string;
+  fellBackToSoftware?: boolean;
+} {
   const realTeeArg = buildTeeMuxerArgument(destinations, false);
   const displayTeeArg = buildTeeMuxerArgument(destinations, options?.maskKeys ?? false);
   const audioIdx = options?.audioStreamIndex ?? 0;
@@ -315,7 +370,10 @@ export function buildFfmpegMultiStreamCommand(
   const audioBitrate = settings?.audioBitrateKbps || 160;
   const x264Preset = settings?.x264Preset || 'veryfast';
   const keyintSec = settings?.keyframeIntervalSec || 2;
-  const vCodec = resolveVideoEncoder(settings?.hardwareAccel);
+  const { encoder: vCodec, requestedEncoder, fellBack } = resolveVideoEncoder(
+    settings?.hardwareAccel,
+    options?.availableEncoders
+  );
 
   let normFilter = '';
   if (settings?.audioNormalization === 'ebur128') {
@@ -405,7 +463,13 @@ export function buildFfmpegMultiStreamCommand(
 
     const displayCommand = `ffmpeg -i "${filePath}" -map 0:v:0 -map 0:a:${audioIdx}? -vf "${vf}" -af "${afDisplay}" -shortest ${encoderArgs.join(' ')} -b:v ${videoBitrate}k -maxrate ${videoBitrate}k -bufsize ${videoBitrate * 2}k -g ${gop} -c:a aac -b:a ${audioBitrate}k -flags +global_header -f tee "${displayTeeArg}"`;
 
-    return { args, displayCommand };
+    return {
+      args,
+      displayCommand,
+      resolvedEncoder: vCodec,
+      requestedEncoder,
+      fellBackToSoftware: fellBack,
+    };
   }
 
   // Direct Copy Mode: video remains 100% `-c:v copy` (zero video re-encoding on primary stream)
@@ -464,7 +528,13 @@ export function buildFfmpegMultiStreamCommand(
 
   const displayCommand = `ffmpeg -re ${loopDisplay}-i "${filePath}" -re ${loopDisplay}-i "${filePath}" -map 0:v:0 -map 1:a:${audioIdx}? -c:v copy -tag:v 7 -c:a aac -b:a ${audioBitrate}k -af ${afDirectDisplay} -flags +global_header -f tee "${displayTeeArg}"`;
 
-  return { args, displayCommand };
+  return {
+    args,
+    displayCommand,
+    resolvedEncoder: 'copy',
+    requestedEncoder: 'copy',
+    fellBackToSoftware: false,
+  };
 }
 
 /**

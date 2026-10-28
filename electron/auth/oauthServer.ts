@@ -168,8 +168,8 @@ function renderBrandedCallbackHtml(provider: OAuthProvider, displayName: string,
   <div class="card">
     <div class="icon-ring">✓</div>
     <div><span class="badge">${badgeLabel}</span></div>
-    <h1>Account connected successfully. You can close this tab.</h1>
-    <p>OAuth 2.0 refresh token has been encrypted and persisted in your local OS keychain.</p>
+    <h1>Authentication Successful! Return to LocalStreamer.</h1>
+    <p>OAuth 2.0 refresh token has been encrypted via OS Keychain (safeStorage) and persisted locally.</p>
     <div class="account-box">
       <strong>${displayName}</strong>
       <span>${handle} • Loopback Handshake Verified</span>
@@ -316,18 +316,23 @@ export class LoopbackOAuthServer {
     const port = await this.listenOnAvailablePort(preferredPort, async (req, res) => {
       try {
         const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${preferredPort}`);
+        const callbackPath = provider === 'youtube' ? '/oauth2callback' : '/twitch/callback';
 
         // Step 1: Local Loopback Interactive Authorization Screen (when no external Client ID is configured)
         if (reqUrl.pathname === '/oauth/authorize') {
-          const callbackUrl = `http://127.0.0.1:${port}/oauth/callback`;
+          const callbackUrl = `http://127.0.0.1:${port}${callbackPath}`;
           const html = renderLocalLoopbackAuthorizeHtml(provider, callbackUrl, stateToken);
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end(html);
           return;
         }
 
-        // Step 2: OAuth 2.0 Callback Receiver
-        if (reqUrl.pathname === '/oauth/callback') {
+        // Step 2: OAuth 2.0 Callback Receiver (/oauth2callback, /twitch/callback, or /oauth/callback)
+        if (
+          reqUrl.pathname === '/oauth2callback' ||
+          reqUrl.pathname === '/twitch/callback' ||
+          reqUrl.pathname === '/oauth/callback'
+        ) {
           const code = reqUrl.searchParams.get('code') || '';
           const returnedState = reqUrl.searchParams.get('state') || '';
 
@@ -347,7 +352,8 @@ export class LoopbackOAuthServer {
               displayName: reqUrl.searchParams.get('displayName') || undefined,
               handle: reqUrl.searchParams.get('handle') || undefined,
               stats: reqUrl.searchParams.get('stats') || undefined,
-            }
+            },
+            reqUrl.pathname
           );
 
           const html = renderBrandedCallbackHtml(provider, account.displayName, account.handle);
@@ -367,7 +373,8 @@ export class LoopbackOAuthServer {
       }
     });
 
-    const redirectUri = `http://127.0.0.1:${port}/oauth/callback`;
+    const callbackPath = provider === 'youtube' ? '/oauth2callback' : '/twitch/callback';
+    const redirectUri = `http://127.0.0.1:${port}${callbackPath}`;
     let authUrl = `http://127.0.0.1:${port}/oauth/authorize?provider=${provider}&state=${stateToken}`;
 
     if (provider === 'youtube' && credentials.youtubeClientId.trim()) {
@@ -412,9 +419,10 @@ export class LoopbackOAuthServer {
     port: number,
     credentials: OAuthClientCredentials,
     existingStreamKey: string,
-    customProfile?: { displayName?: string; handle?: string; stats?: string }
+    customProfile?: { displayName?: string; handle?: string; stats?: string },
+    callbackPathname = '/oauth2callback'
   ): Promise<ConnectedAccount> {
-    const redirectUri = `http://127.0.0.1:${port}/oauth/callback`;
+    const redirectUri = `http://127.0.0.1:${port}${callbackPathname}`;
     const now = Date.now();
 
     // 1. Real Google OAuth 2.0 Code Exchange if Client ID & Secret are configured
@@ -540,6 +548,28 @@ export class LoopbackOAuthServer {
           const userJson: any = userResp.ok ? await userResp.json() : {};
           const user = userJson.data?.[0];
 
+          let discoveredTwitchKey = existingStreamKey;
+          if (user?.id) {
+            try {
+              const keyResp = await fetch(
+                `https://api.twitch.tv/helix/streams/key?broadcaster_id=${encodeURIComponent(user.id)}`,
+                {
+                  headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                    'Client-Id': credentials.twitchClientId.trim(),
+                  },
+                }
+              );
+              if (keyResp.ok) {
+                const keyJson: any = await keyResp.json();
+                const sk = keyJson?.data?.[0]?.stream_key;
+                if (sk) discoveredTwitchKey = sk;
+              }
+            } catch {
+              // Keep existingStreamKey
+            }
+          }
+
           const encrypted = encryptTokenPayload({
             accessToken,
             refreshToken,
@@ -563,7 +593,7 @@ export class LoopbackOAuthServer {
             encryptedTokenBlob: encrypted.blob,
             encryptionBackend: encrypted.backend,
             autoDiscoveredRtmpUrl: 'rtmp://live.twitch.tv/app',
-            autoDiscoveredStreamKey: existingStreamKey,
+            autoDiscoveredStreamKey: discoveredTwitchKey,
           };
         }
       } catch {
@@ -688,13 +718,13 @@ export class LoopbackOAuthServer {
         });
         srv.listen(port, '127.0.0.1', () => {
           this.server = srv;
-          // Auto-shutdown listener after 3 minutes if unused
-          this.activeTimeout = setTimeout(() => this.stopServer(), 180000);
+          // Auto-shutdown listener after 120s timeout if unused
+          this.activeTimeout = setTimeout(() => this.stopServer(), 120000);
           this.activeTimeout.unref?.();
           resolve(port);
         });
       };
-      tryPort(startPort, 10);
+      tryPort(startPort, 6);
     });
   }
 

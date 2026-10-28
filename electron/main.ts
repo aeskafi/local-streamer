@@ -472,6 +472,7 @@ function registerIpcHandlers(): void {
           maskKeys: true,
           bufferGuard: payload.bufferGuard ?? false,
           settings: payload.settings || stateStore.getState().settings,
+          availableEncoders: ffmpegEngine.getAvailableEncoders(),
         }
       );
       return displayCommand;
@@ -518,6 +519,7 @@ function registerIpcHandlers(): void {
           destinations: updatedDestinations,
         });
         mainWindow?.webContents.send('oauth:updated', updatedAccounts);
+        mainWindow?.webContents.send('auth:state-updated', updatedAccounts);
       }
     );
     return res;
@@ -530,6 +532,8 @@ function registerIpcHandlers(): void {
       [provider]: { ...DEFAULT_ACCOUNTS[provider] },
     };
     stateStore.updateState({ accounts: updatedAccounts });
+    mainWindow?.webContents.send('oauth:updated', updatedAccounts);
+    mainWindow?.webContents.send('auth:state-updated', updatedAccounts);
     return updatedAccounts;
   });
 
@@ -547,6 +551,8 @@ function registerIpcHandlers(): void {
       [provider]: refreshed,
     };
     stateStore.updateState({ accounts: updatedAccounts });
+    mainWindow?.webContents.send('oauth:updated', updatedAccounts);
+    mainWindow?.webContents.send('auth:state-updated', updatedAccounts);
     return { ok: true, account: refreshed };
   });
 

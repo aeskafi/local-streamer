@@ -54,7 +54,7 @@ function formatFileSize(bytes: number): string {
 export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
   playlist,
   playlistMode,
-  bufferGuard = true,
+  bufferGuard = false,
   telemetry,
   isProbing = false,
   onAddViaDialog,
@@ -242,28 +242,44 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
         </div>
       </div>
 
-      {/* Stream Buffer Guard Bar (Pre-Roll Warmup & Post-Roll Flush) */}
-      <div className="px-4 py-2 bg-slate-900/80 border-b border-slate-800/70 flex items-center justify-between gap-2 text-xs font-mono">
+      {/* Stream Copy vs Transcode + Pad Pipeline Mode Bar */}
+      <div className="px-4 py-2.5 bg-zinc-900/80 border-b border-zinc-800/80 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <span className="text-slate-300 font-semibold text-[11px]">
-            INGEST BUFFER GUARD (+3s PRE / +3s POST):
-          </span>
-          <p className="text-[10px] text-slate-400 truncate">
+          <div className="flex items-center gap-2">
+            <span className="text-zinc-200 font-semibold text-xs">
+              VIDEO PIPELINE MODE:
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded font-mono text-[11px] font-semibold ${
+                bufferGuard && playlistMode !== 'loop'
+                  ? 'bg-amber-500/15 border border-amber-500/40 text-amber-300'
+                  : 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300'
+              }`}
+            >
+              {bufferGuard && playlistMode !== 'loop'
+                ? 'TRANSCODE + PAD (+3s Guard — Uses CPU)'
+                : 'STREAM COPY (-c:v copy)'}
+            </span>
+          </div>
+          <p className="text-xs text-zinc-300 truncate mt-0.5">
             {bufferGuard && playlistMode !== 'loop'
-              ? 'Active: Pads +3s warmup & +3s tail with CBR keyframes so 0s of video is clipped'
-              : 'Direct Copy (-c:v copy): Zero-CPU remux without pre/post padding'}
+              ? 'Re-encodes video with +3s pre/post frame padding (uses CPU/GPU encoder).'
+              : 'Pure -c:v copy: Zero video re-encoding on the primary broadcast stream.'}
           </p>
         </div>
         <button
           type="button"
           onClick={() => onToggleBufferGuard?.(!bufferGuard)}
-          className={`px-2.5 py-1 rounded border text-[11px] font-semibold shrink-0 transition cursor-pointer ${
+          className={`px-3 py-1.5 rounded-lg border text-xs font-medium shrink-0 transition cursor-pointer ${
             bufferGuard && playlistMode !== 'loop'
-              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-              : 'bg-slate-900 border-slate-800 text-slate-400'
+              ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/50 text-amber-200'
+              : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700/80 text-zinc-100'
           }`}
+          title="Switch between pure -c:v copy and Transcode + Pad (+3s Guard)"
         >
-          {bufferGuard && playlistMode !== 'loop' ? 'GUARD ON' : 'DIRECT COPY'}
+          {bufferGuard && playlistMode !== 'loop'
+            ? 'Switch to Stream Copy'
+            : 'Enable +3s Guard (Transcode)'}
         </button>
       </div>
 

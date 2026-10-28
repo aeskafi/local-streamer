@@ -76,6 +76,15 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
     return () => ipcRenderer.removeListener('oauth:updated', handler);
   },
 
+  onAuthStateUpdated: (callback: (accounts: Record<OAuthProvider, ConnectedAccount>) => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      accounts: Record<OAuthProvider, ConnectedAccount>
+    ) => callback(accounts);
+    ipcRenderer.on('auth:state-updated', handler);
+    return () => ipcRenderer.removeListener('auth:state-updated', handler);
+  },
+
   onPreviewFrame: (callback: (payload: PreviewFramePayload) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: PreviewFramePayload) =>
       callback(payload);

@@ -204,7 +204,7 @@ export const SEEDED_SESSION_HISTORY: BroadcastSessionRecord[] = [
 export const DEFAULT_STATE: PersistedAppState = {
   playlist: [],
   playlistMode: 'sequential',
-  bufferGuard: true,
+  bufferGuard: false,
   destinations: DEFAULT_DESTINATIONS,
   schedule: {
     enabled: false,
@@ -271,7 +271,7 @@ export class LocalStateStore {
     return {
       playlist: Array.isArray(partial.playlist) ? partial.playlist : [],
       playlistMode: partial.playlistMode || 'sequential',
-      bufferGuard: partial.bufferGuard ?? true,
+      bufferGuard: partial.bufferGuard ?? false,
       destinations:
         Array.isArray(partial.destinations) && partial.destinations.length > 0
           ? partial.destinations.map((d) => ({ ...d, status: 'idle' }))

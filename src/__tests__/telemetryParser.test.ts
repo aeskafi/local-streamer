@@ -7,10 +7,12 @@ import {
   buildTeeMuxerArgument,
   formatMsToTimecode,
   parseAudioStatsLine,
+  parseAvailableEncodersOutput,
   parseProgressBlock,
   parseStderrLine,
   parseTimecodeToMs,
   PREVIEW_PIPE_VF,
+  resolveVideoEncoder,
 } from '../../electron/telemetryParser';
 import { FfmpegEngine } from '../../electron/ffmpegEngine';
 import { decryptTokenPayload, encryptTokenPayload } from '../../electron/auth/oauthServer';
@@ -205,6 +207,52 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
     expect(parsedL?.leftPeakDb).toBe(-11.4);
     expect(parsedR?.rightPeakDb).toBe(-3.2);
     expect(parsedInf?.overallPeakDb).toBe(-60);
+  });
+
+  it('falls back to libx264 when h264_vaapi or h264_nvenc is missing from availableEncoders', () => {
+    const sampleEncodersOutput = [
+      'Encoders:',
+      ' V..... = Video',
+      ' A..... = Audio',
+      ' ------',
+      ' V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)',
+      ' A....D aac                  AAC (Advanced Audio Coding)',
+    ].join('\n');
+
+    const available = parseAvailableEncodersOutput(sampleEncodersOutput);
+    expect(available).toContain('libx264');
+    expect(available).not.toContain('h264_vaapi');
+
+    const resolved = resolveVideoEncoder('vaapi', available);
+    expect(resolved.encoder).toBe('libx264');
+    expect(resolved.requestedEncoder).toBe('h264_vaapi');
+    expect(resolved.fellBack).toBe(true);
+
+    const destinations: StreamDestination[] = [
+      {
+        id: 'yt',
+        platform: 'youtube',
+        name: 'YouTube Live',
+        rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+        streamKey: 'yt-secret-key-1234',
+        enabled: true,
+        status: 'idle',
+      },
+    ];
+
+    const cmd = buildFfmpegMultiStreamCommand('/videos/clip.mp4', destinations, {
+      bufferGuard: true,
+      availableEncoders: available,
+      settings: {
+        ...DEFAULT_SETTINGS,
+        hardwareAccel: 'vaapi',
+      },
+    });
+    expect(cmd.fellBackToSoftware).toBe(true);
+    expect(cmd.resolvedEncoder).toBe('libx264');
+    expect(cmd.args).toContain('libx264');
+    expect(cmd.args).toContain('zerolatency');
+    expect(cmd.args).not.toContain('h264_vaapi');
   });
 
   it('resolves host FFmpeg/FFprobe binaries and probes video metadata', async () => {

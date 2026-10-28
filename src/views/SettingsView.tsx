@@ -38,13 +38,13 @@ const HW_ACCEL_OPTIONS: Array<{
     id: 'vaapi',
     label: 'Linux VA-API (AMD / Intel GPU)',
     codec: 'h264_vaapi',
-    desc: 'Direct Linux Mesa / VA-API hardware encoder offload',
+    desc: 'Direct Linux Mesa / VA-API hardware encoder offload (auto-falls back to libx264 if unavailable)',
   },
   {
     id: 'nvenc',
     label: 'NVIDIA NVENC (h264_nvenc)',
     codec: 'h264_nvenc',
-    desc: 'Dedicated NVIDIA GPU NVENC SIP hardware encoding',
+    desc: 'Dedicated NVIDIA GPU NVENC SIP hardware encoding (auto-falls back to libx264 if unavailable)',
   },
   {
     id: 'qsv',
@@ -92,63 +92,91 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   commandPreview,
   onUpdateSettings,
 }) => {
+  const availableEncoders = health.availableEncoders || [];
+
   return (
-    <div className="h-full overflow-y-auto p-4 space-y-4 font-mono">
+    <div className="h-full overflow-y-auto p-5 space-y-5 font-sans">
       {/* Header */}
-      <div className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
+      <div className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-3xl">
+          <div className="flex items-center gap-2.5">
             <Settings2 className="w-4 h-4 text-emerald-400" />
-            <h1 className="text-sm font-bold uppercase tracking-wider text-slate-100">
+            <h1 className="text-base font-semibold tracking-tight text-zinc-100">
               Global FFmpeg Engine, Hardware Acceleration & Audio Normalization
             </h1>
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Fine-tune hardware encoders, CBR bitrates, EBU R128 audio filters, and Emergency BRB
-            Intermission Slate behavior.
+          <p className="text-[13px] text-zinc-300 mt-1.5 leading-relaxed">
+            Configure hardware encoders, CBR bitrates, EBU R128 audio filters, and Emergency BRB
+            Intermission Slate behavior. Unsupported hardware encoders automatically fall back to{' '}
+            <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-emerald-300">
+              libx264 -preset veryfast -tune zerolatency
+            </code>
+            .
           </p>
         </div>
 
-        <div className="text-xs text-slate-400 bg-slate-950 px-3 py-1.5 rounded border border-slate-800">
+        <div className="text-xs font-mono text-zinc-300 bg-zinc-950 px-3.5 py-2 rounded-lg border border-zinc-800">
           HOST: <strong className="text-emerald-300 uppercase">{health.platform}</strong> (
           {health.arch}) •{' '}
-          <span className="text-cyan-300">{health.ffmpegSource.toUpperCase()} FFMPEG</span>
+          <span className="text-sky-300">{health.ffmpegSource.toUpperCase()} FFMPEG</span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left 7 Cols: Hardware Acceleration & Video/Audio Encoding */}
-        <div className="lg:col-span-7 space-y-4">
+        <div className="lg:col-span-7 space-y-5">
           {/* Hardware Acceleration Selector */}
-          <section className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 space-y-3">
-            <div className="flex items-center gap-2 border-b border-slate-800/80 pb-2.5">
-              <Cpu className="w-4 h-4 text-cyan-400" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                Hardware Acceleration Backend
-              </h2>
+          <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+              <div className="flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-sky-400" />
+                <h2 className="text-sm font-semibold text-zinc-100">
+                  Hardware Acceleration Backend (Transcode / Guard Mode)
+                </h2>
+              </div>
+              <span className="text-xs text-zinc-400">
+                Dynamic boot probe via <code className="font-mono">ffmpeg -encoders</code>
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {HW_ACCEL_OPTIONS.map((opt) => {
                 const active = settings.hardwareAccel === opt.id;
+                const isCodecAvailable =
+                  opt.codec === 'libx264' ||
+                  availableEncoders.length === 0 ||
+                  availableEncoders.includes(opt.codec);
+
                 return (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => onUpdateSettings({ hardwareAccel: opt.id })}
-                    className={`p-3 rounded-lg border text-left transition cursor-pointer ${
+                    className={`p-3.5 rounded-lg border text-left transition cursor-pointer ${
                       active
-                        ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
-                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                        ? 'bg-emerald-500/10 border-emerald-500/50 text-emerald-300'
+                        : 'bg-zinc-950/90 border-zinc-800 text-zinc-200 hover:border-zinc-700'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-xs font-bold">
+                    <div className="flex items-center justify-between gap-2 text-[13px] font-semibold">
                       <span>{opt.label}</span>
-                      <code className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 text-cyan-300">
+                      <code className="font-mono text-xs px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-sky-300">
                         {opt.codec}
                       </code>
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-1">{opt.desc}</p>
+                    <p className="text-xs text-zinc-400 mt-1.5 leading-snug">{opt.desc}</p>
+                    <div className="mt-2 flex items-center gap-1.5 text-[11px] font-mono">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isCodecAvailable ? 'bg-emerald-500' : 'bg-amber-400'
+                        }`}
+                      />
+                      <span className={isCodecAvailable ? 'text-emerald-400' : 'text-amber-300'}>
+                        {isCodecAvailable
+                          ? 'Detected in FFmpeg build'
+                          : 'Not detected — auto-falls back to libx264'}
+                      </span>
+                    </div>
                   </button>
                 );
               })}
@@ -157,7 +185,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {/* Bitrate, Preset & Keyframe Interval Controls */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
               <div>
-                <label className="text-[10px] text-slate-400 uppercase block mb-1">
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
                   Video Bitrate (kbps)
                 </label>
                 <input
@@ -169,12 +197,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={(e) =>
                     onUpdateSettings({ videoBitrateKbps: Number(e.target.value) || 4500 })
                   }
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-xs text-slate-200"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100"
                 />
               </div>
 
               <div>
-                <label className="text-[10px] text-slate-400 uppercase block mb-1">
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
                   Audio Bitrate (kbps)
                 </label>
                 <select
@@ -182,7 +210,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={(e) =>
                     onUpdateSettings({ audioBitrateKbps: Number(e.target.value) || 160 })
                   }
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-xs text-slate-200"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                 >
                   <option value={128}>128 kbps</option>
                   <option value={160}>160 kbps (Recommended)</option>
@@ -193,7 +221,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="text-[10px] text-slate-400 uppercase block mb-1">
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
                   Encoder Preset
                 </label>
                 <select
@@ -201,7 +229,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={(e) =>
                     onUpdateSettings({ x264Preset: e.target.value as any })
                   }
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-xs text-slate-200"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                 >
                   <option value="ultrafast">ultrafast</option>
                   <option value="superfast">superfast</option>
@@ -212,7 +240,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="text-[10px] text-slate-400 uppercase block mb-1">
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
                   Keyframe Interval
                 </label>
                 <select
@@ -220,7 +248,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={(e) =>
                     onUpdateSettings({ keyframeIntervalSec: Number(e.target.value) || 2 })
                   }
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-xs text-slate-200"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100"
                 >
                   <option value={1}>1 Second</option>
                   <option value={2}>2 Seconds (RTMP Standard)</option>
@@ -231,15 +259,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
 
           {/* Audio Normalization Presets */}
-          <section className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 space-y-3">
-            <div className="flex items-center gap-2 border-b border-slate-800/80 pb-2.5">
+          <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-3.5">
+            <div className="flex items-center gap-2 border-b border-zinc-800/80 pb-3">
               <Volume2 className="w-4 h-4 text-emerald-400" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+              <h2 className="text-sm font-semibold text-zinc-100">
                 Audio Normalization & Mastering Presets
               </h2>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {AUDIO_NORM_OPTIONS.map((opt) => {
                 const active = settings.audioNormalization === opt.id;
                 return (
@@ -247,19 +275,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => onUpdateSettings({ audioNormalization: opt.id })}
-                    className={`w-full p-3 rounded-lg border text-left transition cursor-pointer ${
+                    className={`w-full p-3.5 rounded-lg border text-left transition cursor-pointer ${
                       active
-                        ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
-                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                        ? 'bg-emerald-500/10 border-emerald-500/50 text-emerald-300'
+                        : 'bg-zinc-950/90 border-zinc-800 text-zinc-200 hover:border-zinc-700'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-xs font-bold">
+                    <div className="flex items-center justify-between text-[13px] font-semibold">
                       <span>{opt.label}</span>
-                      <code className="text-[10px] px-2 py-0.5 rounded bg-slate-900 text-emerald-300">
+                      <code className="font-mono text-xs px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-emerald-300">
                         {opt.filter}
                       </code>
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-1">{opt.desc}</p>
+                    <p className="text-xs text-zinc-400 mt-1">{opt.desc}</p>
                   </button>
                 );
               })}
@@ -268,42 +296,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         {/* Right 5 Cols: Emergency BRB Slate, Live Preview & Custom FFmpeg Flags */}
-        <div className="lg:col-span-5 space-y-4">
+        <div className="lg:col-span-5 space-y-5">
           {/* Emergency Panic BRB Slate Config */}
-          <section className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 space-y-3">
-            <div className="flex items-center gap-2 border-b border-slate-800/80 pb-2.5">
+          <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-3.5">
+            <div className="flex items-center gap-2 border-b border-zinc-800/80 pb-3">
               <AlertOctagon className="w-4 h-4 text-amber-400" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+              <h2 className="text-sm font-semibold text-zinc-100">
                 Emergency BRB / Intermission Slate
               </h2>
             </div>
 
             <div>
-              <label className="text-[10px] text-slate-400 uppercase block mb-1">
+              <label className="text-xs font-medium text-zinc-300 block mb-1.5">
                 Slate Headline Text
               </label>
               <input
                 type="text"
                 value={settings.brbSlateTitle}
                 onChange={(e) => onUpdateSettings({ brbSlateTitle: e.target.value })}
-                className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-xs text-slate-200"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-[13px] text-zinc-100"
               />
             </div>
 
             <div>
-              <label className="text-[10px] text-slate-400 uppercase block mb-1">
+              <label className="text-xs font-medium text-zinc-300 block mb-1.5">
                 Slate Subtitle Banner
               </label>
               <input
                 type="text"
                 value={settings.brbSlateSubtitle}
                 onChange={(e) => onUpdateSettings({ brbSlateSubtitle: e.target.value })}
-                className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-xs text-slate-200"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-[13px] text-zinc-100"
               />
             </div>
 
             <div>
-              <label className="text-[10px] text-slate-400 uppercase block mb-1">
+              <label className="text-xs font-medium text-zinc-300 block mb-1.5">
                 Custom Intermission Loop Video Path (Optional)
               </label>
               <input
@@ -313,18 +341,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onUpdateSettings({ brbCustomVideoPath: e.target.value.trim() || null })
                 }
                 placeholder="Leave blank to use built-in SMPTE HD Studio Bars"
-                className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-xs text-slate-200"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
               />
             </div>
           </section>
 
           {/* Live Preview Monitor Settings */}
-          <section className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 space-y-3">
+          <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-3.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Eye className="w-4 h-4 text-purple-400" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                  Studio Monitor Frame Extraction
+                <h2 className="text-sm font-semibold text-zinc-100">
+                  Studio Monitor Frame Extraction (pipe:3)
                 </h2>
               </div>
 
@@ -334,33 +362,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={(e) =>
                   onUpdateSettings({ enableLivePreviewThumbnails: e.target.checked })
                 }
-                className="accent-emerald-500 w-4 h-4"
+                className="accent-emerald-500 w-4 h-4 cursor-pointer"
               />
             </div>
 
-            <div>
-              <label className="text-[10px] text-slate-400 uppercase block mb-1">
-                Thumbnail Extraction Interval (Seconds)
-              </label>
-              <select
-                value={settings.previewIntervalSec}
-                onChange={(e) =>
-                  onUpdateSettings({ previewIntervalSec: Number(e.target.value) || 3 })
-                }
-                className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-xs text-slate-200"
-              >
-                <option value={2}>Every 2 Seconds</option>
-                <option value={3}>Every 3 Seconds (Recommended)</option>
-                <option value={5}>Every 5 Seconds (Ultra Low CPU)</option>
-              </select>
-            </div>
+            <p className="text-[13px] text-zinc-300 leading-relaxed">
+              Streams 320×180 MJPEG frames via <code className="font-mono text-xs">pipe:3</code> at
+              2 FPS while keeping the primary broadcast video stream in pure{' '}
+              <code className="font-mono text-xs text-emerald-300">-c:v copy</code>.
+            </p>
           </section>
 
           {/* Custom FFmpeg CLI Flags & Live Command Preview */}
-          <section className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 space-y-3">
+          <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-3.5">
             <div className="flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-cyan-400" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+              <Sliders className="w-4 h-4 text-sky-400" />
+              <h2 className="text-sm font-semibold text-zinc-100">
                 Custom Additional FFmpeg Flags
               </h2>
             </div>
@@ -370,15 +387,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               value={settings.customFfmpegFlags}
               onChange={(e) => onUpdateSettings({ customFfmpegFlags: e.target.value })}
               placeholder="e.g. -threads 4 -profile:v high"
-              className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-xs text-slate-200"
+              className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
             />
 
-            <div className="p-3 rounded bg-slate-950 border border-slate-800 space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[10px] text-slate-400 uppercase">
+            <div className="p-3.5 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
                 <Terminal className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Generated Pipeline Command Preview</span>
               </div>
-              <pre className="text-[11px] text-emerald-300 whitespace-pre-wrap break-all leading-relaxed">
+              <pre className="font-mono text-xs text-emerald-300 whitespace-pre-wrap break-all leading-relaxed">
                 {commandPreview}
               </pre>
             </div>
