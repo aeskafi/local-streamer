@@ -1,0 +1,341 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Activity,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Gauge,
+  Layers,
+  Terminal,
+  Trash2,
+  Zap,
+} from 'lucide-react';
+import { LogEntry, StreamDestination, TelemetrySnapshot } from '../types/ipc';
+
+interface LiveConsoleMonitorProps {
+  telemetry: TelemetrySnapshot;
+  destinations: StreamDestination[];
+  logs: LogEntry[];
+  onClearLogs: () => void;
+}
+
+function formatTotalSeconds(sec: number): string {
+  if (!sec || sec <= 0) return '00:00:00';
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const secs = Math.floor(sec % 60);
+  return [hrs, mins, secs].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
+export const LiveConsoleMonitor: React.FC<LiveConsoleMonitorProps> = ({
+  telemetry,
+  destinations,
+  logs,
+  onClearLogs,
+}) => {
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [isTerminalCollapsed, setIsTerminalCollapsed] = useState(false);
+  const [logFilter, setLogFilter] = useState<'all' | 'stderr' | 'warn' | 'cmd'>('all');
+  const [copiedLogs, setCopiedLogs] = useState(false);
+
+  const terminalEndRef = useRef<HTMLDivElement | null>(null);
+
+  const filteredLogs = logs.filter((entry) => {
+    if (logFilter === 'all') return true;
+    if (logFilter === 'warn') return entry.level === 'warn' || entry.level === 'error';
+    return entry.level === logFilter;
+  });
+
+  useEffect(() => {
+    if (autoScroll && !isTerminalCollapsed) {
+      terminalEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [filteredLogs.length, autoScroll, isTerminalCollapsed]);
+
+  const handleCopyLogs = () => {
+    const text = filteredLogs
+      .map((l) => `[${l.timestamp}] [${l.level.toUpperCase()}] ${l.message}`)
+      .join('\n');
+    navigator.clipboard.writeText(text || 'No terminal logs captured yet.');
+    setCopiedLogs(true);
+    setTimeout(() => setCopiedLogs(false), 1800);
+  };
+
+  const bitrateGaugePercent = Math.min(100, Math.round((telemetry.bitrateKbps / 8000) * 100));
+  const fpsGaugePercent = Math.min(100, Math.round((telemetry.fps / 60) * 100));
+
+  return (
+    <div className="h-full flex flex-col gap-3 overflow-hidden">
+      {/* Visual Telemetry HUD Card */}
+      <section className="bg-[#0d1119] border border-slate-800/90 rounded-lg p-4 font-mono shrink-0">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <Activity className="w-4 h-4 text-emerald-400" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+              Real-Time FFmpeg Telemetry HUD
+            </h2>
+          </div>
+
+          <div className="text-[11px] text-slate-400">
+            SOURCE:{' '}
+            <span className="text-slate-200 font-semibold">
+              {telemetry.currentFileName || 'Standby'}
+            </span>
+          </div>
+        </div>
+
+        {/* 4 Metric Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+          {/* Bitrate Meter */}
+          <div className="p-3 rounded-md bg-slate-900/90 border border-slate-800">
+            <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+              <span>LIVE BITRATE</span>
+              <Zap className="w-3.5 h-3.5 text-emerald-400" />
+            </div>
+            <div className="text-lg font-bold text-emerald-300">
+              {telemetry.bitrateKbps.toFixed(1)}{' '}
+              <span className="text-xs font-normal text-slate-400">kbits/s</span>
+            </div>
+            <div className="mt-2 h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-emerald-400 transition-all duration-300"
+                style={{ width: `${bitrateGaugePercent}%` }}
+              />
+            </div>
+          </div>
+
+          {/* FPS Meter */}
+          <div className="p-3 rounded-md bg-slate-900/90 border border-slate-800">
+            <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+              <span>STREAM FPS</span>
+              <Gauge className="w-3.5 h-3.5 text-cyan-400" />
+            </div>
+            <div className="text-lg font-bold text-cyan-300">
+              {telemetry.fps.toFixed(1)}{' '}
+              <span className="text-xs font-normal text-slate-400">fps</span>
+            </div>
+            <div className="mt-2 h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-cyan-400 transition-all duration-300"
+                style={{ width: `${fpsGaugePercent}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Speed Factor */}
+          <div className="p-3 rounded-md bg-slate-900/90 border border-slate-800">
+            <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+              <span>REALTIME SPEED</span>
+              <Activity className="w-3.5 h-3.5 text-purple-400" />
+            </div>
+            <div className="text-lg font-bold text-purple-300">
+              {telemetry.speed.toFixed(2)}x
+            </div>
+            <div className="mt-1.5 text-[10px] text-slate-400">
+              FRAME: <span className="text-slate-200">{telemetry.frame}</span>
+            </div>
+          </div>
+
+          {/* Dropped Frames */}
+          <div className="p-3 rounded-md bg-slate-900/90 border border-slate-800">
+            <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+              <span>DROPPED FRAMES</span>
+              <Layers className="w-3.5 h-3.5 text-amber-400" />
+            </div>
+            <div
+              className={`text-lg font-bold ${
+                telemetry.droppedFrames > 0 ? 'text-rose-400' : 'text-slate-200'
+              }`}
+            >
+              {telemetry.droppedFrames}
+            </div>
+            <div className="mt-1.5 text-[10px] text-slate-400">
+              MUXER: <span className="text-emerald-400">FLV / TEE</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Elapsed / Total Duration Progress Bar */}
+        <div className="p-3 rounded-md bg-slate-950/90 border border-slate-800/90 mb-3">
+          <div className="flex items-center justify-between text-xs mb-1.5">
+            <div className="flex items-center gap-2">
+              <span className="text-slate-400">TIMECODE:</span>
+              <span className="text-emerald-300 font-bold">{telemetry.outTimeFormatted}</span>
+              <span className="text-slate-600">/</span>
+              <span className="text-slate-400">
+                {formatTotalSeconds(telemetry.totalDurationSec)}
+              </span>
+            </div>
+            <span className="text-cyan-300 font-bold">{telemetry.progressPercent.toFixed(1)}%</span>
+          </div>
+          <div className="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300"
+              style={{ width: `${telemetry.progressPercent}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Per-Destination Live Connection Status Matrix */}
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-2">
+            PER-DESTINATION CONNECTION TELEMETRY (GREEN: ACTIVE • AMBER: CONNECTING • RED: DROPPED)
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {destinations.map((dest) => {
+              const dotColor =
+                dest.status === 'active'
+                  ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                  : dest.status === 'connecting'
+                    ? 'bg-amber-400 animate-pulse'
+                    : dest.status === 'dropped'
+                      ? 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]'
+                      : 'bg-slate-600';
+
+              return (
+                <div
+                  key={dest.id}
+                  className={`px-2.5 py-2 rounded border flex items-center justify-between text-xs ${
+                    dest.enabled
+                      ? 'bg-slate-900/90 border-slate-800 text-slate-200'
+                      : 'bg-slate-950/50 border-slate-900 text-slate-500'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotColor}`} />
+                    <span className="truncate font-medium">{dest.name}</span>
+                  </div>
+                  <span className="text-[10px] uppercase text-slate-400 ml-1">
+                    {dest.enabled ? dest.status : 'OFF'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Collapsible Raw Terminal Log View */}
+      <section className="bg-[#080a0f] border border-slate-800/90 rounded-lg flex-1 flex flex-col overflow-hidden font-mono min-h-[220px]">
+        {/* Terminal Toolbar */}
+        <div className="px-4 py-2.5 bg-[#0b0e15] border-b border-slate-800/90 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Terminal className="w-4 h-4 text-emerald-400" />
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-200">
+              FFmpeg Process Stdout / Stderr Pipe
+            </span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+              {filteredLogs.length} LINES
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 text-[11px]">
+            {/* Filter Pills */}
+            {(['all', 'stderr', 'warn', 'cmd'] as const).map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => setLogFilter(lvl)}
+                className={`px-2 py-0.5 rounded uppercase border cursor-pointer ${
+                  logFilter === lvl
+                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {lvl}
+              </button>
+            ))}
+
+            {/* Auto-Scroll Toggle */}
+            <button
+              type="button"
+              onClick={() => setAutoScroll((v) => !v)}
+              className={`ml-1 px-2 py-0.5 rounded border cursor-pointer ${
+                autoScroll
+                  ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                  : 'bg-slate-900 border-slate-800 text-slate-400'
+              }`}
+            >
+              Auto-Scroll: {autoScroll ? 'ON' : 'OFF'}
+            </button>
+
+            {/* Copy Logs Button */}
+            <button
+              type="button"
+              onClick={handleCopyLogs}
+              className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+            >
+              {copiedLogs ? (
+                <Check className="w-3 h-3 text-emerald-400" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+              <span>{copiedLogs ? 'Copied' : 'Copy Logs'}</span>
+            </button>
+
+            {/* Clear Logs Button */}
+            <button
+              type="button"
+              onClick={onClearLogs}
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              title="Clear console buffer"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+
+            {/* Collapse Toggle */}
+            <button
+              type="button"
+              onClick={() => setIsTerminalCollapsed((v) => !v)}
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              title={isTerminalCollapsed ? 'Expand terminal' : 'Collapse terminal'}
+            >
+              {isTerminalCollapsed ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Raw Log Output Stream */}
+        {!isTerminalCollapsed && (
+          <div className="flex-1 p-3 overflow-y-auto space-y-1 text-xs leading-relaxed select-text">
+            {filteredLogs.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-slate-500 py-12">
+                <Terminal className="w-7 h-7 mb-2 text-slate-600" />
+                <p>FFmpeg telemetry console ready. Press "Go Live Now" to initiate stream pipeline.</p>
+              </div>
+            ) : (
+              filteredLogs.map((entry) => {
+                const colorClass =
+                  entry.level === 'error'
+                    ? 'text-rose-400'
+                    : entry.level === 'warn'
+                      ? 'text-amber-300'
+                      : entry.level === 'cmd'
+                        ? 'text-emerald-300 font-semibold'
+                        : entry.level === 'info'
+                          ? 'text-cyan-300'
+                          : 'text-slate-300';
+
+                return (
+                  <div key={entry.id} className="flex items-start gap-2 hover:bg-slate-900/50 px-1 rounded">
+                    <span className="text-slate-500 shrink-0">[{entry.timestamp}]</span>
+                    <span className="text-[10px] uppercase px-1 rounded bg-slate-900 text-slate-400 shrink-0 mt-0.5">
+                      {entry.level}
+                    </span>
+                    <span className={`break-all ${colorClass}`}>{entry.message}</span>
+                  </div>
+                );
+              })
+            )}
+            <div ref={terminalEndRef} />
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

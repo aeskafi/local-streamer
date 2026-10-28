@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import path from 'path';
+import {
+  buildFfmpegMultiStreamCommand,
+  buildTeeMuxerArgument,
+  formatMsToTimecode,
+  parseProgressBlock,
+  parseStderrLine,
+  parseTimecodeToMs,
+} from '../../electron/telemetryParser';
+import { FfmpegEngine } from '../../electron/ffmpegEngine';
+import { StreamDestination } from '../../electron/types';
+
+describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
+  it('converts timecodes to milliseconds and back accurately', () => {
+    const ms = parseTimecodeToMs('00:01:05.50');
+    expect(ms).toBe(65500);
+    expect(formatMsToTimecode(ms)).toBe('00:01:05.50');
+  });
+
+  it('parses -progress pipe:1 output chunks', () => {
+    const chunk = [
+      'frame=300',
+      'fps=30.00',
+      'bitrate=2450.4kbits/s',
+      'out_time_ms=10000000',
+      'out_time=00:00:10.000000',
+      'drop_frames=2',
+      'speed=1.01x',
+      'progress=continue',
+    ].join('\n');
+
+    const parsed = parseProgressBlock(chunk);
+    expect(parsed.frame).toBe(300);
+    expect(parsed.fps).toBe(30);
+    expect(parsed.bitrateKbps).toBe(2450.4);
+    expect(parsed.outTimeMs).toBe(10000);
+    expect(parsed.outTimeFormatted).toBe('00:00:10.00');
+    expect(parsed.droppedFrames).toBe(2);
+    expect(parsed.speed).toBe(1.01);
+    expect(parsed.progressState).toBe('continue');
+  });
+
+  it('parses classic stderr progress lines', () => {
+    const line =
+      'frame=  450 fps= 29.97 q=-1.0 size=    4120kB time=00:00:15.00 bitrate=2250.1kbits/s dup=0 drop=1 speed=1.00x';
+    const parsed = parseStderrLine(line);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.frame).toBe(450);
+    expect(parsed?.fps).toBe(29.97);
+    expect(parsed?.outTimeMs).toBe(15000);
+    expect(parsed?.bitrateKbps).toBe(2250.1);
+    expect(parsed?.droppedFrames).toBe(1);
+    expect(parsed?.speed).toBe(1.0);
+  });
+
+  it('builds resilient -f tee command matching multi-platform specification', () => {
+    const destinations: StreamDestination[] = [
+      {
+        id: 'yt',
+        platform: 'youtube',
+        name: 'YouTube Live',
+        rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+        streamKey: 'yt-secret-key-1234',
+        enabled: true,
+        status: 'idle',
+      },
+      {
+        id: 'tw',
+        platform: 'twitch',
+        name: 'Twitch',
+        rtmpUrl: 'rtmp://live.twitch.tv/app',
+        streamKey: 'tw-secret-key-5678',
+        enabled: true,
+        status: 'idle',
+      },
+    ];
+
+    const teeArg = buildTeeMuxerArgument(destinations, false);
+    expect(teeArg).toBe(
+      '[f=flv:flvflags=no_duration_filesize:onfail=ignore]rtmp://a.rtmp.youtube.com/live2/yt-secret-key-1234|[f=flv:flvflags=no_duration_filesize:onfail=ignore]rtmp://live.twitch.tv/app/tw-secret-key-5678'
+    );
+
+    const { args, displayCommand } = buildFfmpegMultiStreamCommand('/videos/sample.mp4', destinations, {
+      maskKeys: true,
+    });
+    expect(displayCommand).toBe(
+      'ffmpeg -re -i "/videos/sample.mp4" -re -i "/videos/sample.mp4" -map 0:v:0 -map 1:a:0? -c:v copy -tag:v 7 -c:a aac -b:a 160k -af aresample=async=1 -flags +global_header -f tee "[f=flv:flvflags=no_duration_filesize:onfail=ignore]rtmp://a.rtmp.youtube.com/live2/yt-••••234|[f=flv:flvflags=no_duration_filesize:onfail=ignore]rtmp://live.twitch.tv/app/tw-••••678"'
+    );
+    expect(args[args.length - 1]).toBe(
+      '[f=flv:flvflags=no_duration_filesize:onfail=ignore]rtmp://a.rtmp.youtube.com/live2/yt-secret-key-1234|[f=flv:flvflags=no_duration_filesize:onfail=ignore]rtmp://live.twitch.tv/app/tw-secret-key-5678'
+    );
+  });
+
+  it('builds Buffer Guard (+3s pre / +3s post CBR) command when bufferGuard is enabled', () => {
+    const destinations: StreamDestination[] = [
+      {
+        id: 'yt',
+        platform: 'youtube',
+        name: 'YouTube Live',
+        rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+        streamKey: 'yt-secret-key-1234',
+        enabled: true,
+        status: 'idle',
+      },
+    ];
+
+    const { args, displayCommand } = buildFfmpegMultiStreamCommand('/videos/clip.mp4', destinations, {
+      maskKeys: true,
+      bufferGuard: true,
+      fps: 25,
+      preRollSec: 3,
+      postRollSec: 3,
+    });
+    expect(displayCommand).toContain('tpad=start_duration=3:start_mode=clone:stop_duration=3:stop_mode=clone');
+    expect(displayCommand).toContain('adelay=3000:all=1,apad=pad_dur=3');
+    expect(args).toContain('libx264');
+  });
+
+  it('resolves host FFmpeg/FFprobe binaries and probes video metadata', async () => {
+    const engine = new FfmpegEngine();
+    const health = engine.getSystemHealth();
+    expect(health.ffmpegAvailable).toBe(true);
+
+    const fs = await import('fs');
+    const candidate = fs.existsSync(path.resolve(process.cwd(), 'sample.mp4'))
+      ? path.resolve(process.cwd(), 'sample.mp4')
+      : '/home/deck/Desktop/Free_Test_Data_15MB_MP4.mp4';
+
+    if (fs.existsSync(candidate)) {
+      const item = await engine.probeMediaFile(candidate);
+      expect(item.probed).toBe(true);
+      expect(item.durationSec).toBeGreaterThan(0);
+      expect(item.sizeBytes).toBeGreaterThan(0);
+    }
+  });
+});

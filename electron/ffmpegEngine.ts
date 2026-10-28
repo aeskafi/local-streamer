@@ -1,0 +1,742 @@
+import { spawn, spawnSync, ChildProcessWithoutNullStreams } from 'child_process';
+import { EventEmitter } from 'events';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import crypto from 'crypto';
+import {
+  BinarySource,
+  DestinationStatus,
+  LogEntry,
+  MediaItem,
+  PlaylistMode,
+  StartBroadcastPayload,
+  StreamDestination,
+  SystemHealthInfo,
+  TelemetrySnapshot,
+} from './types';
+import {
+  buildFfmpegMultiStreamCommand,
+  formatMsToTimecode,
+  parseProgressBlock,
+  parseStderrLine,
+} from './telemetryParser';
+
+export interface ResolvedBinary {
+  available: boolean;
+  path: string | null;
+  source: BinarySource;
+  version: string;
+}
+
+function unPackAsarPath(rawPath: string | null | undefined): string | null {
+  if (!rawPath) return null;
+  return rawPath.replace('app.asar', 'app.asar.unpacked');
+}
+
+export class FfmpegEngine extends EventEmitter {
+  private childProcess: ChildProcessWithoutNullStreams | null = null;
+  private killTimeout: NodeJS.Timeout | null = null;
+  private isStoppingGracefully = false;
+  private playlist: MediaItem[] = [];
+  private playlistMode: PlaylistMode = 'single';
+  private bufferGuard = true;
+  private destinations: StreamDestination[] = [];
+  private currentIndex = 0;
+
+  private resolvedFfmpeg: ResolvedBinary | null = null;
+  private resolvedFfprobe: ResolvedBinary | null = null;
+
+  private telemetry: TelemetrySnapshot = this.createInitialTelemetry();
+  private lastCpuUsage = process.cpuUsage();
+  private lastCpuTime = Date.now();
+
+  constructor() {
+    super();
+  }
+
+  private createInitialTelemetry(): TelemetrySnapshot {
+    return {
+      state: 'idle',
+      currentFileIndex: 0,
+      currentFileName: null,
+      currentFilePath: null,
+      outTimeMs: 0,
+      outTimeFormatted: '00:00:00.00',
+      totalDurationSec: 0,
+      progressPercent: 0,
+      fps: 0,
+      bitrateKbps: 0,
+      speed: 0,
+      frame: 0,
+      droppedFrames: 0,
+      startedAt: null,
+      activeCommand: null,
+      destinations: {},
+    };
+  }
+
+  /**
+   * Resolves FFmpeg and FFprobe binaries:
+   * 1. Checks system PATH first
+   * 2. Falls back to bundled static binaries (`ffmpeg-static` / `ffprobe-static`)
+   */
+  public resolveBinaries(forceRefresh = false): { ffmpeg: ResolvedBinary; ffprobe: ResolvedBinary } {
+    if (!forceRefresh && this.resolvedFfmpeg && this.resolvedFfprobe) {
+      return { ffmpeg: this.resolvedFfmpeg, ffprobe: this.resolvedFfprobe };
+    }
+
+    this.resolvedFfmpeg = this.detectBinary('ffmpeg', () => {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const staticFfmpeg = require('ffmpeg-static');
+        return typeof staticFfmpeg === 'string' ? unPackAsarPath(staticFfmpeg) : null;
+      } catch {
+        return null;
+      }
+    });
+
+    this.resolvedFfprobe = this.detectBinary('ffprobe', () => {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const staticFfprobe = require('ffprobe-static');
+        return staticFfprobe?.path ? unPackAsarPath(staticFfprobe.path) : null;
+      } catch {
+        return null;
+      }
+    });
+
+    return { ffmpeg: this.resolvedFfmpeg, ffprobe: this.resolvedFfprobe };
+  }
+
+  private detectBinary(binName: 'ffmpeg' | 'ffprobe', getBundledPath: () => string | null): ResolvedBinary {
+    // 1. Check System PATH
+    try {
+      const whichCmd = process.platform === 'win32' ? 'where' : 'which';
+      const whichRes = spawnSync(whichCmd, [binName], { encoding: 'utf8', timeout: 10000 });
+      if (whichRes.status === 0 && whichRes.stdout.trim()) {
+        const sysPath = whichRes.stdout.trim().split(/\r?\n/)[0].trim();
+        const verRes = spawnSync(sysPath, ['-version'], { encoding: 'utf8', timeout: 10000 });
+        if (verRes.status === 0) {
+          const firstLine = (verRes.stdout || '').split(/\r?\n/)[0] || `${binName} (system)`;
+          return {
+            available: true,
+            path: sysPath,
+            source: 'system',
+            version: firstLine.trim(),
+          };
+        }
+      }
+    } catch {
+      // Fallback to bundled
+    }
+
+    // 2. Check Bundled Static Binary
+    const bundledPath = getBundledPath();
+    if (bundledPath && fs.existsSync(bundledPath)) {
+      try {
+        const verRes = spawnSync(bundledPath, ['-version'], { encoding: 'utf8', timeout: 10000 });
+        if (verRes.status === 0) {
+          const firstLine = (verRes.stdout || '').split(/\r?\n/)[0] || `${binName} (bundled)`;
+          return {
+            available: true,
+            path: bundledPath,
+            source: 'bundled',
+            version: firstLine.trim(),
+          };
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    return {
+      available: false,
+      path: null,
+      source: 'missing',
+      version: 'Not found',
+    };
+  }
+
+  public getSystemHealth(): SystemHealthInfo {
+    const { ffmpeg, ffprobe } = this.resolveBinaries();
+
+    const now = Date.now();
+    const elapsedMs = Math.max(1, now - this.lastCpuTime);
+    const currentCpu = process.cpuUsage(this.lastCpuUsage);
+    this.lastCpuUsage = process.cpuUsage();
+    this.lastCpuTime = now;
+
+    const totalCpuMicros = currentCpu.user + currentCpu.system;
+    const cores = Math.max(1, os.cpus().length);
+    const loadAvg1m = os.loadavg()[0] || 0;
+    const processPercent = (totalCpuMicros / (elapsedMs * 1000 * cores)) * 100;
+    const hostCpuPercent = Math.min(100, Math.max(processPercent, (loadAvg1m / cores) * 100));
+
+    const totalMem = os.totalmem();
+    const freeMem = os.freemem();
+    const usedMem = totalMem - freeMem;
+
+    return {
+      ffmpegAvailable: ffmpeg.available,
+      ffmpegPath: ffmpeg.path,
+      ffmpegSource: ffmpeg.source,
+      ffmpegVersion: ffmpeg.version,
+      ffprobeAvailable: ffprobe.available,
+      ffprobePath: ffprobe.path,
+      ffprobeSource: ffprobe.source,
+      cpuUsagePercent: Math.round(hostCpuPercent * 10) / 10,
+      memoryUsedMb: Math.round(usedMem / (1024 * 1024)),
+      memoryTotalMb: Math.round(totalMem / (1024 * 1024)),
+      platform: process.platform,
+      arch: process.arch,
+    };
+  }
+
+  /**
+   * Inspects local media file using `ffprobe` (with fallback to `ffmpeg -i` if `ffprobe` is absent)
+   */
+  public async probeMediaFile(filePath: string): Promise<MediaItem> {
+    const absPath = path.resolve(filePath);
+    const fileName = path.basename(absPath);
+    let sizeBytes = 0;
+
+    try {
+      const stat = fs.statSync(absPath);
+      sizeBytes = stat.size;
+    } catch (err: any) {
+      return {
+        id: crypto.randomUUID(),
+        name: fileName,
+        path: absPath,
+        sizeBytes: 0,
+        format: 'unknown',
+        videoCodec: 'unknown',
+        audioCodec: 'unknown',
+        width: 0,
+        height: 0,
+        fps: 0,
+        durationSec: 0,
+        bitrateKbps: 0,
+        probed: false,
+        error: err?.message || 'File not accessible',
+      };
+    }
+
+    const { ffprobe, ffmpeg } = this.resolveBinaries();
+
+    if (ffprobe.available && ffprobe.path) {
+      try {
+        const res = spawnSync(
+          ffprobe.path,
+          ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', absPath],
+          { encoding: 'utf8', timeout: 8000 }
+        );
+
+        if (res.status === 0 && res.stdout) {
+          const parsed = JSON.parse(res.stdout);
+          const streams: any[] = parsed.streams || [];
+          const formatObj: any = parsed.format || {};
+
+          const videoStream = streams.find((s) => s.codec_type === 'video') || {};
+          const audioStreams = streams.filter((s) => s.codec_type === 'audio');
+          let bestAudioIdx = 0;
+          let bestAudioBitrate = -1;
+          audioStreams.forEach((as, idx) => {
+            const br = parseInt(as.bit_rate || '0', 10) || 0;
+            if (br > bestAudioBitrate) {
+              bestAudioBitrate = br;
+              bestAudioIdx = idx;
+            }
+          });
+          const audioStream = audioStreams[bestAudioIdx] || {};
+
+          let fps = 30;
+          const frameRateStr: string = videoStream.avg_frame_rate || videoStream.r_frame_rate || '30/1';
+          if (frameRateStr.includes('/')) {
+            const [num, den] = frameRateStr.split('/').map(Number);
+            if (num > 0 && den > 0) {
+              fps = Math.round((num / den) * 100) / 100;
+            }
+          } else if (Number(frameRateStr) > 0) {
+            fps = Number(frameRateStr);
+          }
+
+          const durationSec = parseFloat(formatObj.duration || videoStream.duration || '0') || 0;
+          const bitrateBps = parseInt(formatObj.bit_rate || videoStream.bit_rate || '0', 10) || 0;
+
+          return {
+            id: crypto.randomUUID(),
+            name: fileName,
+            path: absPath,
+            sizeBytes,
+            format: (formatObj.format_name || path.extname(absPath).replace('.', '') || 'mp4').split(',')[0],
+            videoCodec: (videoStream.codec_name || 'unknown').toUpperCase(),
+            audioCodec: (audioStream.codec_name || 'none').toUpperCase(),
+            audioStreamIndex: bestAudioIdx,
+            width: Number(videoStream.width) || 0,
+            height: Number(videoStream.height) || 0,
+            fps,
+            durationSec: Math.round(durationSec * 100) / 100,
+            bitrateKbps: Math.round(bitrateBps / 1000),
+            probed: true,
+          };
+        }
+      } catch {
+        // Fall through to ffmpeg -i fallback
+      }
+    }
+
+    // Fallback metadata inspection via `ffmpeg -i` stderr parsing
+    if (ffmpeg.available && ffmpeg.path) {
+      try {
+        const res = spawnSync(ffmpeg.path, ['-hide_banner', '-i', absPath], {
+          encoding: 'utf8',
+          timeout: 6000,
+        });
+        const stderr = res.stderr || '';
+        const durMatch = stderr.match(/Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/);
+        const durationSec = durMatch
+          ? parseInt(durMatch[1], 10) * 3600 + parseInt(durMatch[2], 10) * 60 + parseFloat(durMatch[3])
+          : 0;
+        const brMatch = stderr.match(/bitrate:\s*(\d+)\s*kb\/s/i);
+        const videoMatch = stderr.match(/Video:\s*([a-zA-Z0-9_]+).*?(\d{2,5})x(\d{2,5}).*?([\d.]+)\s*fps/i);
+        const audioMatch = stderr.match(/Audio:\s*([a-zA-Z0-9_]+)/i);
+
+        return {
+          id: crypto.randomUUID(),
+          name: fileName,
+          path: absPath,
+          sizeBytes,
+          format: path.extname(absPath).replace('.', '') || 'mp4',
+          videoCodec: videoMatch ? videoMatch[1].toUpperCase() : 'H264',
+          audioCodec: audioMatch ? audioMatch[1].toUpperCase() : 'AAC',
+          width: videoMatch ? parseInt(videoMatch[2], 10) : 1920,
+          height: videoMatch ? parseInt(videoMatch[3], 10) : 1080,
+          fps: videoMatch ? parseFloat(videoMatch[4]) : 30,
+          durationSec: Math.round(durationSec * 100) / 100,
+          bitrateKbps: brMatch ? parseInt(brMatch[1], 10) : 0,
+          probed: true,
+        };
+      } catch {
+        // Ignore
+      }
+    }
+
+    return {
+      id: crypto.randomUUID(),
+      name: fileName,
+      path: absPath,
+      sizeBytes,
+      format: path.extname(absPath).replace('.', '') || 'mp4',
+      videoCodec: 'UNPROBED',
+      audioCodec: 'UNPROBED',
+      width: 0,
+      height: 0,
+      fps: 0,
+      durationSec: 0,
+      bitrateKbps: 0,
+      probed: false,
+    };
+  }
+
+  public getTelemetrySnapshot(): TelemetrySnapshot {
+    return { ...this.telemetry };
+  }
+
+  public startBroadcast(payload: StartBroadcastPayload): { ok: boolean; error?: string; command?: string } {
+    if (this.childProcess) {
+      return { ok: false, error: 'A broadcast session is already running.' };
+    }
+
+    const { ffmpeg } = this.resolveBinaries();
+    if (!ffmpeg.available || !ffmpeg.path) {
+      return {
+        ok: false,
+        error: 'FFmpeg binary could not be found in system PATH or bundled assets.',
+      };
+    }
+
+    const enabledDestinations = payload.destinations.filter(
+      (d) => d.enabled && d.rtmpUrl.trim().length > 0
+    );
+    if (enabledDestinations.length === 0) {
+      return { ok: false, error: 'At least one enabled streaming destination is required.' };
+    }
+
+    if (!payload.playlist || payload.playlist.length === 0) {
+      return { ok: false, error: 'Playlist queue is empty. Add at least one local video file.' };
+    }
+
+    this.playlist = [...payload.playlist];
+    this.playlistMode = payload.playlistMode;
+    this.bufferGuard = payload.bufferGuard ?? true;
+    this.destinations = [...enabledDestinations];
+    this.currentIndex = payload.startIndex ?? 0;
+    this.isStoppingGracefully = false;
+
+    const firstFile = this.playlist[this.currentIndex];
+    if (!firstFile || !fs.existsSync(firstFile.path)) {
+      return {
+        ok: false,
+        error: `Media file not found on disk: ${firstFile?.path || 'unknown'}`,
+      };
+    }
+
+    const useNativeLoop = this.playlistMode === 'loop' && this.playlist.length === 1;
+    const { displayCommand } = buildFfmpegMultiStreamCommand(firstFile.path, this.destinations, {
+      maskKeys: true,
+      audioStreamIndex: firstFile.audioStreamIndex ?? 0,
+      streamLoop: useNativeLoop,
+      bufferGuard: this.bufferGuard,
+      fps: firstFile.fps || 30,
+      preRollSec: 3,
+      postRollSec: 3,
+    });
+
+    this.spawnFilePipeline(firstFile, this.currentIndex);
+
+    return { ok: true, command: displayCommand };
+  }
+
+  private async spawnFilePipeline(media: MediaItem, index: number): Promise<void> {
+    const { ffmpeg } = this.resolveBinaries();
+    if (!ffmpeg.path) return;
+
+    // Ensure audioStreamIndex is populated if item was loaded from older state cache
+    let audioStreamIndex = media.audioStreamIndex;
+    let mediaBitrateKbps = media.bitrateKbps;
+    if (audioStreamIndex === undefined || !mediaBitrateKbps) {
+      const freshProbe = await this.probeMediaFile(media.path);
+      audioStreamIndex = freshProbe.audioStreamIndex ?? 0;
+      mediaBitrateKbps = freshProbe.bitrateKbps || 2500;
+      media.audioStreamIndex = audioStreamIndex;
+      media.bitrateKbps = mediaBitrateKbps;
+    }
+
+    const useNativeLoop = this.playlistMode === 'loop' && this.playlist.length === 1;
+    const useBufferGuard = this.bufferGuard && !useNativeLoop;
+    const paddingSec = useBufferGuard ? 6 : 0;
+
+    const { args, displayCommand } = buildFfmpegMultiStreamCommand(media.path, this.destinations, {
+      includeProgressPipe: true,
+      maskKeys: true,
+      audioStreamIndex,
+      streamLoop: useNativeLoop,
+      bufferGuard: useBufferGuard,
+      fps: media.fps || 30,
+      preRollSec: 3,
+      postRollSec: 3,
+    });
+
+    const destinationStatuses: Record<string, DestinationStatus> = {};
+    for (const dest of this.destinations) {
+      destinationStatuses[dest.id] = 'connecting';
+    }
+
+    this.telemetry = {
+      state: 'starting',
+      currentFileIndex: index,
+      currentFileName: media.name,
+      currentFilePath: media.path,
+      outTimeMs: 0,
+      outTimeFormatted: '00:00:00.00',
+      totalDurationSec: (media.durationSec || 0) + paddingSec,
+      progressPercent: 0,
+      fps: 0,
+      bitrateKbps: 0,
+      speed: 0,
+      frame: 0,
+      droppedFrames: 0,
+      startedAt: Date.now(),
+      activeCommand: displayCommand,
+      destinations: destinationStatuses,
+    };
+
+    this.emitTelemetry();
+    if (useBufferGuard) {
+      this.emitLog(
+        'info',
+        `Buffer Guard Active: +3s Pre-Roll Ingest Warmup & +3s Post-Roll Tail Flush enabled for "${media.name}" (Total stream window: ${((media.durationSec || 0) + paddingSec).toFixed(1)}s).`
+      );
+    }
+    this.emitLog('cmd', `Executing pipeline [${index + 1}/${this.playlist.length}]: ${displayCommand}`);
+
+    const proc = spawn(ffmpeg.path, args, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+
+    this.childProcess = proc;
+
+    let stdoutBuffer = '';
+
+    proc.stdout.on('data', (chunk: Buffer) => {
+      stdoutBuffer += chunk.toString('utf8');
+      if (stdoutBuffer.includes('progress=')) {
+        const metrics = parseProgressBlock(stdoutBuffer);
+        stdoutBuffer = '';
+        this.applyMetricsUpdate(metrics);
+      }
+    });
+
+    proc.stderr.on('data', (chunk: Buffer) => {
+      const rawText = chunk.toString('utf8');
+      const lines = rawText.split(/\r?\n|\r/).filter((l) => l.trim().length > 0);
+
+      for (const line of lines) {
+        // Filter out noisy MP4 container metadata / benign demuxer trivia
+        if (
+          /UDTA parsing failed|Detected creation time before 1970|iTunMOVI|Last message repeated/i.test(
+            line
+          )
+        ) {
+          continue;
+        }
+
+        const sanitized = this.maskSecretsInLog(line);
+        const stderrMetrics = parseStderrLine(line);
+        if (stderrMetrics) {
+          this.applyMetricsUpdate(stderrMetrics);
+        }
+
+        this.inspectDestinationHealthFromLog(line);
+
+        const isErrorLine =
+          /error|failed|connection refused|broken pipe|invalid/i.test(line) &&
+          !/onfail=ignore/i.test(line);
+        this.emitLog(isErrorLine ? 'warn' : 'stderr', sanitized);
+      }
+    });
+
+    proc.on('error', (err) => {
+      this.emitLog('error', `FFmpeg process spawn error: ${err.message}`);
+      this.telemetry.state = 'error';
+      for (const id of Object.keys(this.telemetry.destinations)) {
+        this.telemetry.destinations[id] = 'dropped';
+      }
+      this.emitTelemetry();
+    });
+
+    proc.on('close', (code, signal) => {
+      if (this.killTimeout) {
+        clearTimeout(this.killTimeout);
+        this.killTimeout = null;
+      }
+      this.childProcess = null;
+
+      if (this.isStoppingGracefully) {
+        this.emitLog('info', `Broadcast stopped cleanly (code=${code ?? 'null'}, signal=${signal ?? 'none'}).`);
+        this.resetToIdle();
+        return;
+      }
+
+      // Check playlist advancement when file finishes naturally (code === 0)
+      if (code === 0) {
+        this.emitLog('info', `Finished streaming file: ${media.name}`);
+        if (this.playlistMode === 'sequential' && this.currentIndex + 1 < this.playlist.length) {
+          this.currentIndex += 1;
+          const nextMedia = this.playlist[this.currentIndex];
+          this.emitLog('info', `Advancing playlist to [${this.currentIndex + 1}/${this.playlist.length}]: ${nextMedia.name}`);
+          this.spawnFilePipeline(nextMedia, this.currentIndex);
+          return;
+        }
+
+        if (this.playlistMode === 'loop' && this.playlist.length > 0) {
+          this.currentIndex = (this.currentIndex + 1) % this.playlist.length;
+          const nextMedia = this.playlist[this.currentIndex];
+          this.emitLog('info', `Looping playlist to [${this.currentIndex + 1}/${this.playlist.length}]: ${nextMedia.name}`);
+          this.spawnFilePipeline(nextMedia, this.currentIndex);
+          return;
+        }
+
+        // Auto-stop on EOF
+        this.emitLog(
+          'info',
+          'Playlist reached EOF. Sent RTMP FCUnpublish & deleteStream to close all broadcast connections.'
+        );
+        this.emitLog(
+          'info',
+          'Note: Ensure "Enable Auto-stop" is turned ON in YouTube Studio → Stream Settings so YouTube automatically ends the broadcast upon RTMP disconnect.'
+        );
+        this.emit('eof', { lastFile: media.name });
+        this.resetToIdle();
+        return;
+      }
+
+      this.emitLog('error', `FFmpeg exited unexpectedly with code ${code} (signal: ${signal || 'none'}).`);
+      this.telemetry.state = 'error';
+      for (const id of Object.keys(this.telemetry.destinations)) {
+        this.telemetry.destinations[id] = 'dropped';
+      }
+      this.emitTelemetry();
+    });
+  }
+
+  private applyMetricsUpdate(metrics: ReturnType<typeof parseProgressBlock>): void {
+    if (this.telemetry.state === 'starting') {
+      this.telemetry.state = 'live';
+      for (const dest of this.destinations) {
+        if (this.telemetry.destinations[dest.id] === 'connecting') {
+          this.telemetry.destinations[dest.id] = 'active';
+        }
+      }
+    }
+
+    if (metrics.frame !== undefined) this.telemetry.frame = metrics.frame;
+    if (metrics.fps !== undefined) this.telemetry.fps = metrics.fps;
+    if (metrics.droppedFrames !== undefined) this.telemetry.droppedFrames = metrics.droppedFrames;
+    if (metrics.speed !== undefined) this.telemetry.speed = metrics.speed;
+
+    if (metrics.bitrateKbps !== undefined && metrics.bitrateKbps > 0) {
+      this.telemetry.bitrateKbps = metrics.bitrateKbps;
+    } else {
+      // Tee muxer reports bitrate=N/A; estimate live throughput from source bitrate and realtime speed
+      const currentMedia = this.playlist[this.currentIndex];
+      const baseBitrate = currentMedia?.bitrateKbps || 4500;
+      const factor = this.telemetry.speed > 0 ? Math.min(1.15, Math.max(0.4, this.telemetry.speed)) : 1.0;
+      this.telemetry.bitrateKbps = Math.round(baseBitrate * factor * 10) / 10;
+    }
+
+    if (metrics.outTimeMs !== undefined) {
+      this.telemetry.outTimeMs = metrics.outTimeMs;
+      this.telemetry.outTimeFormatted =
+        metrics.outTimeFormatted || formatMsToTimecode(metrics.outTimeMs);
+
+      if (this.telemetry.totalDurationSec > 0) {
+        const totalMs = this.telemetry.totalDurationSec * 1000;
+        const effectiveMs =
+          this.playlistMode === 'loop' && metrics.outTimeMs > totalMs
+            ? metrics.outTimeMs % totalMs
+            : metrics.outTimeMs;
+        const pct = (effectiveMs / totalMs) * 100;
+        this.telemetry.progressPercent = Math.min(100, Math.max(0, Math.round(pct * 10) / 10));
+      }
+    }
+
+    if (metrics.progressState === 'end') {
+      this.telemetry.progressPercent = 100;
+    }
+
+    this.emitTelemetry();
+  }
+
+  private inspectDestinationHealthFromLog(rawLine: string): void {
+    const lower = rawLine.toLowerCase();
+    const isSlaveFailure =
+      lower.includes('slave') ||
+      lower.includes('error') ||
+      lower.includes('failed') ||
+      lower.includes('connection refused') ||
+      lower.includes('io error');
+
+    if (!isSlaveFailure) return;
+
+    let updated = false;
+    for (const dest of this.destinations) {
+      const hostPart = dest.rtmpUrl.replace(/^rtmps?:\/\//i, '').split('/')[0].toLowerCase();
+      if (hostPart && lower.includes(hostPart)) {
+        this.telemetry.destinations[dest.id] = 'dropped';
+        updated = true;
+      }
+    }
+
+    if (updated) {
+      this.emitTelemetry();
+    }
+  }
+
+  private maskSecretsInLog(text: string): string {
+    let masked = text;
+    for (const dest of this.destinations) {
+      const key = dest.streamKey.trim();
+      if (key.length > 3) {
+        masked = masked.split(key).join('••••••••');
+      }
+    }
+    return masked;
+  }
+
+  /**
+   * Graceful shutdown handler:
+   * 1. Sends 'q\n' over stdin + SIGINT to allow FFmpeg to write trailer and close RTMP cleanly.
+   * 2. Instant force-kill (SIGKILL) fallback if unresponsive after 5 seconds (or immediately if force=true).
+   */
+  public async stopBroadcast(force = false): Promise<{ ok: boolean }> {
+    if (!this.childProcess) {
+      this.resetToIdle();
+      return { ok: true };
+    }
+
+    this.isStoppingGracefully = true;
+    this.telemetry.state = 'stopping';
+    this.emitTelemetry();
+
+    const proc = this.childProcess;
+
+    if (force) {
+      this.emitLog('warn', 'Force-killing FFmpeg process via SIGKILL...');
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // Ignore
+      }
+      return { ok: true };
+    }
+
+    this.emitLog('info', 'Sending graceful stop signal (q + SIGINT) to finalize RTMP containers...');
+
+    return new Promise((resolve) => {
+      const onExit = () => {
+        if (this.killTimeout) {
+          clearTimeout(this.killTimeout);
+          this.killTimeout = null;
+        }
+        resolve({ ok: true });
+      };
+
+      proc.once('close', onExit);
+
+      try {
+        if (proc.stdin && !proc.stdin.destroyed) {
+          proc.stdin.write('q\n');
+        }
+        proc.kill('SIGINT');
+      } catch {
+        // Ignore
+      }
+
+      // 5-second SIGKILL fallback
+      this.killTimeout = setTimeout(() => {
+        if (this.childProcess) {
+          this.emitLog('warn', 'FFmpeg unresponsive after 5s; escalating to SIGKILL.');
+          try {
+            this.childProcess.kill('SIGKILL');
+          } catch {
+            // Ignore
+          }
+        }
+        resolve({ ok: true });
+      }, 5000);
+    });
+  }
+
+  private resetToIdle(): void {
+    this.telemetry = this.createInitialTelemetry();
+    this.emitTelemetry();
+  }
+
+  private emitTelemetry(): void {
+    this.emit('telemetry', { ...this.telemetry });
+  }
+
+  private emitLog(level: LogEntry['level'], message: string): void {
+    const entry: LogEntry = {
+      id: crypto.randomUUID(),
+      timestamp: new Date().toISOString().slice(11, 23),
+      level,
+      message,
+    };
+    this.emit('log', entry);
+  }
+}
