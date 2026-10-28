@@ -11,14 +11,21 @@ import {
 import fs from 'fs';
 import path from 'path';
 import { FfmpegEngine } from './ffmpegEngine';
-import { LocalStateStore } from './storage';
+import { DEFAULT_ACCOUNTS, LocalStateStore } from './storage';
 import { buildFfmpegMultiStreamCommand } from './telemetryParser';
+import { LoopbackOAuthServer } from './auth/oauthServer';
+import { executePreFlightMetadataSync, searchTwitchCategoriesCatalog } from './preFlightSync';
 import {
+  BroadcastMetadata,
+  BroadcastSessionRecord,
+  GlobalEngineSettings,
   LogEntry,
   MediaItem,
+  OAuthProvider,
   PersistedAppState,
   ScheduleConfig,
   StartBroadcastPayload,
+  StartBroadcastResponse,
   StreamDestination,
   TelemetrySnapshot,
 } from './types';
@@ -29,6 +36,7 @@ let isQuitting = false;
 let scheduleInterval: NodeJS.Timeout | null = null;
 
 const ffmpegEngine = new FfmpegEngine();
+const oauthServer = new LoopbackOAuthServer();
 let stateStore: LocalStateStore;
 
 // Suppress benign Chromium / Linux VSync and D-Bus console noise
@@ -136,7 +144,7 @@ function createSystemTray(): void {
       : nativeImage.createEmpty();
 
     tray = new Tray(trayIcon);
-    tray.setToolTip('LocalStreamer — Multi-Target FFmpeg Broadcast Engine');
+    tray.setToolTip('LocalStreamer — Multi-Target FFmpeg Broadcast Studio');
 
     const updateTrayMenu = () => {
       const snap = ffmpegEngine.getTelemetrySnapshot();
@@ -147,7 +155,7 @@ function createSystemTray(): void {
         },
         { type: 'separator' },
         {
-          label: 'Show LocalStreamer Console',
+          label: 'Show LocalStreamer Studio',
           click: () => {
             mainWindow?.show();
             mainWindow?.focus();
@@ -241,6 +249,36 @@ async function pickAndProbeVideos(): Promise<MediaItem[]> {
   return items;
 }
 
+async function pickThumbnailImage(): Promise<{ path: string; dataUrl: string } | null> {
+  let filePath = '';
+  try {
+    const dialogOpts: Electron.OpenDialogOptions = {
+      title: 'Select Custom Broadcast Thumbnail (.jpg / .png)',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Images (.jpg, .png, .webp)', extensions: ['jpg', 'jpeg', 'png', 'webp'] },
+      ],
+    };
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, dialogOpts)
+      : await dialog.showOpenDialog(dialogOpts);
+    if (!result.canceled && result.filePaths[0]) {
+      filePath = result.filePaths[0];
+    }
+  } catch {
+    // Ignore
+  }
+
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  const buf = fs.readFileSync(filePath);
+  const ext = path.extname(filePath).toLowerCase();
+  const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+  return {
+    path: filePath,
+    dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+  };
+}
+
 function startBackgroundScheduler(): void {
   if (scheduleInterval) clearInterval(scheduleInterval);
 
@@ -283,7 +321,10 @@ function startBackgroundScheduler(): void {
         ffmpegEngine.startBroadcast({
           playlist: freshState.playlist,
           playlistMode: freshState.playlistMode,
+          bufferGuard: freshState.bufferGuard,
           destinations: freshState.destinations,
+          metadata: freshState.metadata,
+          settings: freshState.settings,
           startIndex: 0,
         });
       }
@@ -302,7 +343,6 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('state:get', async () => {
     const state = stateStore.getState();
-    // Auto-seed sample.mp4 on first launch if playlist is empty and sample.mp4 exists
     if (state.playlist.length === 0) {
       const sampleCandidate = path.resolve(process.cwd(), 'sample.mp4');
       if (fs.existsSync(sampleCandidate)) {
@@ -321,6 +361,10 @@ function registerIpcHandlers(): void {
     return pickAndProbeVideos();
   });
 
+  ipcMain.handle('dialog:selectImage', async () => {
+    return pickThumbnailImage();
+  });
+
   ipcMain.handle('media:probe', async (_event, filePaths: string[]) => {
     const results: MediaItem[] = [];
     for (const fp of filePaths) {
@@ -332,26 +376,103 @@ function registerIpcHandlers(): void {
     return results;
   });
 
-  ipcMain.handle('stream:start', (_event, payload: StartBroadcastPayload) => {
-    stateStore.updateState({
-      playlist: payload.playlist,
-      playlistMode: payload.playlistMode,
-      destinations: payload.destinations,
-    });
-    return ffmpegEngine.startBroadcast(payload);
-  });
+  ipcMain.handle(
+    'stream:start',
+    async (_event, payload: StartBroadcastPayload): Promise<StartBroadcastResponse> => {
+      const current = stateStore.getState();
+      const metadata = payload.metadata || current.metadata;
+      const settings = payload.settings || current.settings;
+      let activeDestinations = payload.destinations;
+
+      // Atomic Pre-Flight Pipeline Hook
+      if (!payload.skipPreFlight && metadata?.enablePreFlightSync) {
+        // 1. Renew OAuth tokens if needed before broadcast
+        const accounts = { ...current.accounts };
+        for (const prov of ['youtube', 'twitch'] as OAuthProvider[]) {
+          if (accounts[prov]?.connected) {
+            accounts[prov] = await oauthServer.refreshAccountToken(
+              prov,
+              accounts[prov],
+              current.oauthCredentials
+            );
+          }
+        }
+
+        // 2. Sync metadata & discover stream keys
+        const preFlight = await executePreFlightMetadataSync(
+          metadata,
+          activeDestinations,
+          accounts,
+          current.oauthCredentials
+        );
+
+        if (preFlight.updatedDestinations) {
+          activeDestinations = preFlight.updatedDestinations;
+        }
+
+        stateStore.updateState({
+          accounts,
+          destinations: activeDestinations,
+          metadata,
+          settings,
+        });
+
+        if (preFlight.requiresFallbackConfirmation) {
+          return {
+            ok: false,
+            preFlightFailedPrompt: true,
+            preFlightWarning:
+              preFlight.warningMessage || 'API sync failed. Fall back to manual RTMP stream?',
+            preFlightResult: preFlight,
+          };
+        }
+      }
+
+      stateStore.updateState({
+        playlist: payload.playlist,
+        playlistMode: payload.playlistMode,
+        bufferGuard: payload.bufferGuard,
+        destinations: activeDestinations,
+        metadata,
+        settings,
+      });
+
+      return ffmpegEngine.startBroadcast({
+        ...payload,
+        destinations: activeDestinations,
+        metadata,
+        settings,
+      });
+    }
+  );
 
   ipcMain.handle('stream:stop', async (_event, force: boolean) => {
     return ffmpegEngine.stopBroadcast(force);
   });
 
+  ipcMain.handle('stream:toggleBrb', async (_event, active: boolean) => {
+    return ffmpegEngine.toggleBrbSlate(Boolean(active));
+  });
+
   ipcMain.handle(
     'stream:previewCommand',
-    (_event, payload: { filePath: string; destinations: StreamDestination[] }) => {
+    (
+      _event,
+      payload: {
+        filePath: string;
+        destinations: StreamDestination[];
+        settings?: GlobalEngineSettings;
+        bufferGuard?: boolean;
+      }
+    ) => {
       const { displayCommand } = buildFfmpegMultiStreamCommand(
         payload.filePath || '/path/to/video.mp4',
         payload.destinations || [],
-        { maskKeys: true }
+        {
+          maskKeys: true,
+          bufferGuard: payload.bufferGuard ?? false,
+          settings: payload.settings || stateStore.getState().settings,
+        }
       );
       return displayCommand;
     }
@@ -372,7 +493,84 @@ function registerIpcHandlers(): void {
     return normalized;
   });
 
-  // Forward real-time telemetry and logs from FfmpegEngine to Renderer
+  // OAuth 2.0 Loopback Handlers
+  ipcMain.handle('oauth:start', async (_event, provider: OAuthProvider) => {
+    const state = stateStore.getState();
+    const dest = state.destinations.find((d) => d.platform === provider);
+    const res = await oauthServer.startHandshake(
+      provider,
+      state.oauthCredentials,
+      dest?.streamKey || '',
+      (connectedAccount) => {
+        const latest = stateStore.getState();
+        const updatedAccounts = {
+          ...latest.accounts,
+          [provider]: connectedAccount,
+        };
+        const updatedDestinations = latest.destinations.map((d) => {
+          if (d.platform === provider && connectedAccount.autoDiscoveredStreamKey && !d.streamKey) {
+            return { ...d, streamKey: connectedAccount.autoDiscoveredStreamKey };
+          }
+          return d;
+        });
+        stateStore.updateState({
+          accounts: updatedAccounts,
+          destinations: updatedDestinations,
+        });
+        mainWindow?.webContents.send('oauth:updated', updatedAccounts);
+      }
+    );
+    return res;
+  });
+
+  ipcMain.handle('oauth:disconnect', (_event, provider: OAuthProvider) => {
+    const state = stateStore.getState();
+    const updatedAccounts = {
+      ...state.accounts,
+      [provider]: { ...DEFAULT_ACCOUNTS[provider] },
+    };
+    stateStore.updateState({ accounts: updatedAccounts });
+    return updatedAccounts;
+  });
+
+  ipcMain.handle('oauth:refresh', async (_event, provider: OAuthProvider) => {
+    const state = stateStore.getState();
+    const existing = state.accounts[provider];
+    if (!existing) return { ok: false, error: 'Account not found' };
+    const refreshed = await oauthServer.refreshAccountToken(
+      provider,
+      existing,
+      state.oauthCredentials
+    );
+    const updatedAccounts = {
+      ...state.accounts,
+      [provider]: refreshed,
+    };
+    stateStore.updateState({ accounts: updatedAccounts });
+    return { ok: true, account: refreshed };
+  });
+
+  ipcMain.handle('metadata:sync', async (_event, metadata: BroadcastMetadata) => {
+    const state = stateStore.getState();
+    stateStore.updateState({ metadata });
+    return executePreFlightMetadataSync(
+      metadata,
+      state.destinations,
+      state.accounts,
+      state.oauthCredentials
+    );
+  });
+
+  ipcMain.handle('twitch:searchCategories', async (_event, query: string) => {
+    const state = stateStore.getState();
+    return searchTwitchCategoriesCatalog(
+      query,
+      state.accounts.twitch,
+      state.oauthCredentials
+    );
+  });
+
+  // Forward real-time telemetry, logs, and session records from FfmpegEngine to Renderer
   ffmpegEngine.on('telemetry', (snapshot: TelemetrySnapshot) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('stream:telemetry', snapshot);
@@ -385,6 +583,10 @@ function registerIpcHandlers(): void {
     }
   });
 
+  ffmpegEngine.on('sessionCompleted', (record: BroadcastSessionRecord) => {
+    stateStore.appendSessionRecord(record);
+  });
+
   ffmpegEngine.on('eof', ({ lastFile }: { lastFile: string }) => {
     showNativeNotification(
       'Broadcast Completed (EOF)',
@@ -395,12 +597,12 @@ function registerIpcHandlers(): void {
 
 async function createMainWindow(): Promise<void> {
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 920,
-    minWidth: 1100,
-    minHeight: 720,
+    width: 1480,
+    height: 940,
+    minWidth: 1120,
+    minHeight: 740,
     backgroundColor: '#090b10',
-    title: 'LocalStreamer — Multi-Target FFmpeg Broadcast Console',
+    title: 'LocalStreamer Studio — Multi-Target FFmpeg Broadcast Suite',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -449,6 +651,7 @@ app.whenReady().then(async () => {
 app.on('before-quit', async () => {
   isQuitting = true;
   if (scheduleInterval) clearInterval(scheduleInterval);
+  oauthServer.stopServer();
   await ffmpegEngine.stopBroadcast(false);
 });
 

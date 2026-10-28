@@ -1,5 +1,12 @@
 export type BinarySource = 'system' | 'bundled' | 'missing';
 
+export type StudioNavTab =
+  | 'studio'
+  | 'broadcast-hub'
+  | 'integrations'
+  | 'analytics'
+  | 'settings';
+
 export interface SystemHealthInfo {
   ffmpegAvailable: boolean;
   ffmpegPath: string | null;
@@ -57,6 +64,21 @@ export interface ScheduleConfig {
 
 export type StreamState = 'idle' | 'starting' | 'live' | 'stopping' | 'error';
 
+export interface AudioVuLevels {
+  leftDb: number; // -60 to 0 dBFS
+  rightDb: number; // -60 to 0 dBFS
+  peakDb: number;
+}
+
+export type NetworkStabilityStatus = 'excellent' | 'good' | 'degraded' | 'offline';
+
+export interface NetworkHealthMetrics {
+  rttMs: number;
+  packetLossPercent: number;
+  jitterMs: number;
+  stability: NetworkStabilityStatus;
+}
+
 export interface TelemetrySnapshot {
   state: StreamState;
   currentFileIndex: number;
@@ -74,6 +96,10 @@ export interface TelemetrySnapshot {
   startedAt: number | null;
   activeCommand: string | null;
   destinations: Record<string, DestinationStatus>;
+  previewFrameBase64?: string | null;
+  audioVu?: AudioVuLevels;
+  networkHealth?: NetworkHealthMetrics;
+  brbActive?: boolean;
 }
 
 export interface LogEntry {
@@ -83,12 +109,138 @@ export interface LogEntry {
   message: string;
 }
 
+// --- Phase 2: Native OAuth 2.0 Loopback & Account Hub ---
+
+export type OAuthProvider = 'youtube' | 'twitch';
+
+export interface OAuthClientCredentials {
+  youtubeClientId: string;
+  youtubeClientSecret: string;
+  twitchClientId: string;
+  twitchClientSecret: string;
+  loopbackPort: number;
+}
+
+export interface ConnectedAccount {
+  provider: OAuthProvider;
+  connected: boolean;
+  accountId: string;
+  displayName: string;
+  handle: string;
+  avatarUrl: string;
+  subscriberOrFollowerCount: string;
+  isLive: boolean;
+  scopes: string[];
+  connectedAt: string | null;
+  expiresAt: number | null;
+  encryptedTokenBlob?: string;
+  encryptionBackend: 'safeStorage' | 'aes-local';
+  autoDiscoveredStreamKey?: string;
+  autoDiscoveredRtmpUrl?: string;
+}
+
+// --- Phase 3: Metadata Control & Pre-Flight API Synchronization ---
+
+export type StreamVisibility = 'public' | 'unlisted' | 'private';
+
+export interface BroadcastMetadata {
+  title: string;
+  description: string;
+  visibility: StreamVisibility;
+  thumbnailPath: string | null;
+  thumbnailDataUrl: string | null;
+  // YouTube Specifics
+  youtubeCategoryId: string;
+  youtubeMadeForKids: boolean;
+  youtubeAutoStart: boolean;
+  youtubeAutoStop: boolean;
+  // Twitch Specifics
+  twitchCategoryId: string;
+  twitchCategoryName: string;
+  twitchTags: string[];
+  // Pre-Flight Behavior
+  enablePreFlightSync: boolean;
+}
+
+export interface MetadataPreset {
+  id: string;
+  name: string;
+  createdAt: string;
+  metadata: BroadcastMetadata;
+}
+
+export interface TwitchCategoryOption {
+  id: string;
+  name: string;
+  boxArtUrl?: string;
+}
+
+export interface PreFlightPlatformResult {
+  platform: 'youtube' | 'twitch';
+  ok: boolean;
+  syncedTitle?: string;
+  broadcastId?: string;
+  discoveredRtmpUrl?: string;
+  discoveredStreamKey?: string;
+  thumbnailUploaded?: boolean;
+  warning?: string;
+}
+
+export interface PreFlightSyncResult {
+  ok: boolean;
+  requiresFallbackConfirmation?: boolean;
+  warningMessage?: string;
+  platformResults: PreFlightPlatformResult[];
+  updatedDestinations?: StreamDestination[];
+}
+
+// --- Phase 4 & 5: Analytics, History & Global Engine Settings ---
+
+export interface BroadcastSessionRecord {
+  id: string;
+  startedAtIso: string;
+  endedAtIso: string;
+  durationSec: number;
+  filesStreamed: string[];
+  platforms: DestinationPlatform[];
+  avgBitrateKbps: number;
+  avgFps: number;
+  droppedFrames: number;
+  totalBytesTransferred: number;
+  status: 'completed' | 'stopped' | 'error';
+  streamTitle: string;
+}
+
+export type HardwareAccelMode = 'software' | 'nvenc' | 'vaapi' | 'qsv' | 'videotoolbox';
+export type AudioNormalizationMode = 'off' | 'ebur128' | 'compressor';
+
+export interface GlobalEngineSettings {
+  hardwareAccel: HardwareAccelMode;
+  videoBitrateKbps: number;
+  audioBitrateKbps: number;
+  x264Preset: 'ultrafast' | 'superfast' | 'veryfast' | 'faster' | 'fast';
+  keyframeIntervalSec: number;
+  audioNormalization: AudioNormalizationMode;
+  customFfmpegFlags: string;
+  brbSlateTitle: string;
+  brbSlateSubtitle: string;
+  brbCustomVideoPath: string | null;
+  enableLivePreviewThumbnails: boolean;
+  previewIntervalSec: number;
+}
+
 export interface PersistedAppState {
   playlist: MediaItem[];
   playlistMode: PlaylistMode;
   bufferGuard?: boolean;
   destinations: StreamDestination[];
   schedule: ScheduleConfig;
+  metadata: BroadcastMetadata;
+  metadataPresets: MetadataPreset[];
+  accounts: Record<OAuthProvider, ConnectedAccount>;
+  oauthCredentials: OAuthClientCredentials;
+  sessionHistory: BroadcastSessionRecord[];
+  settings: GlobalEngineSettings;
 }
 
 export interface StartBroadcastPayload {
@@ -97,6 +249,18 @@ export interface StartBroadcastPayload {
   bufferGuard?: boolean;
   destinations: StreamDestination[];
   startIndex?: number;
+  skipPreFlight?: boolean;
+  metadata?: BroadcastMetadata;
+  settings?: GlobalEngineSettings;
+}
+
+export interface StartBroadcastResponse {
+  ok: boolean;
+  error?: string;
+  command?: string;
+  preFlightFailedPrompt?: boolean;
+  preFlightWarning?: string;
+  preFlightResult?: PreFlightSyncResult;
 }
 
 export interface ElectronBridgeAPI {
@@ -104,13 +268,34 @@ export interface ElectronBridgeAPI {
   getPersistedState: () => Promise<PersistedAppState>;
   savePersistedState: (partial: Partial<PersistedAppState>) => Promise<PersistedAppState>;
   selectVideoFiles: () => Promise<MediaItem[]>;
+  selectImageFile: () => Promise<{ path: string; dataUrl: string } | null>;
   probeFiles: (filePaths: string[]) => Promise<MediaItem[]>;
-  startBroadcast: (payload: StartBroadcastPayload) => Promise<{ ok: boolean; error?: string; command?: string }>;
+  startBroadcast: (payload: StartBroadcastPayload) => Promise<StartBroadcastResponse>;
   stopBroadcast: (force?: boolean) => Promise<{ ok: boolean }>;
-  getCommandPreview: (payload: { filePath: string; destinations: StreamDestination[] }) => Promise<string>;
+  toggleBrbSlate: (active: boolean) => Promise<{ ok: boolean; brbActive: boolean }>;
+  getCommandPreview: (payload: {
+    filePath: string;
+    destinations: StreamDestination[];
+    settings?: GlobalEngineSettings;
+    bufferGuard?: boolean;
+  }) => Promise<string>;
   configureSchedule: (schedule: ScheduleConfig) => Promise<ScheduleConfig>;
+  // OAuth 2.0 & Accounts
+  startOAuthFlow: (provider: OAuthProvider) => Promise<{
+    ok: boolean;
+    authUrl?: string;
+    account?: ConnectedAccount;
+    error?: string;
+  }>;
+  disconnectOAuthAccount: (provider: OAuthProvider) => Promise<Record<OAuthProvider, ConnectedAccount>>;
+  refreshOAuthToken: (provider: OAuthProvider) => Promise<{ ok: boolean; account?: ConnectedAccount; error?: string }>;
+  // Pre-Flight & Metadata
+  syncBroadcastMetadata: (metadata: BroadcastMetadata) => Promise<PreFlightSyncResult>;
+  searchTwitchCategories: (query: string) => Promise<TwitchCategoryOption[]>;
+  // Subscriptions
   onTelemetry: (callback: (snapshot: TelemetrySnapshot) => void) => () => void;
   onLog: (callback: (entry: LogEntry) => void) => () => void;
   onScheduleTick: (callback: (schedule: ScheduleConfig) => void) => () => void;
   onScheduleTriggered: (callback: () => void) => () => void;
+  onOAuthUpdated: (callback: (accounts: Record<OAuthProvider, ConnectedAccount>) => void) => () => void;
 }

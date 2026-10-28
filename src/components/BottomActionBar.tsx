@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertOctagon,
   AlertTriangle,
   Play,
   Radio,
@@ -9,7 +10,13 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { MediaItem, PlaylistMode, StreamDestination, TelemetrySnapshot } from '../types/ipc';
+import {
+  MediaItem,
+  PlaylistMode,
+  StartBroadcastResponse,
+  StreamDestination,
+  TelemetrySnapshot,
+} from '../types/ipc';
 
 interface BottomActionBarProps {
   playlist: MediaItem[];
@@ -17,9 +24,12 @@ interface BottomActionBarProps {
   destinations: StreamDestination[];
   telemetry: TelemetrySnapshot;
   lastError: string | null;
+  preFlightWarningPrompt: string | null;
   onDismissError: () => void;
-  onStartBroadcast: () => Promise<{ ok: boolean; error?: string }>;
+  onDismissPreFlightPrompt: () => void;
+  onStartBroadcast: (skipPreFlight?: boolean) => Promise<StartBroadcastResponse>;
   onStopBroadcast: (force?: boolean) => Promise<{ ok: boolean }>;
+  onToggleBrbSlate: (active: boolean) => Promise<{ ok: boolean; brbActive: boolean }>;
 }
 
 export const BottomActionBar: React.FC<BottomActionBarProps> = ({
@@ -28,24 +38,33 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
   destinations,
   telemetry,
   lastError,
+  preFlightWarningPrompt,
   onDismissError,
+  onDismissPreFlightPrompt,
   onStartBroadcast,
   onStopBroadcast,
+  onToggleBrbSlate,
 }) => {
   const [modalMode, setModalMode] = useState<'start' | 'stop' | null>(null);
 
   const isRunning = telemetry.state === 'live' || telemetry.state === 'starting';
+  const brbActive = Boolean(telemetry.brbActive);
   const enabledDestinations = destinations.filter((d) => d.enabled && d.rtmpUrl.trim().length > 0);
   const canStart = playlist.length > 0 && enabledDestinations.length > 0 && !isRunning;
 
   const handleConfirmStart = async () => {
     setModalMode(null);
-    await onStartBroadcast();
+    await onStartBroadcast(false);
   };
 
   const handleConfirmStop = async (force: boolean) => {
     setModalMode(null);
     await onStopBroadcast(force);
+  };
+
+  const handleFallbackStart = async () => {
+    onDismissPreFlightPrompt();
+    await onStartBroadcast(true);
   };
 
   return (
@@ -84,9 +103,23 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
         </div>
 
         {/* Right: Primary Broadcast Controls */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           {isRunning ? (
             <>
+              <button
+                type="button"
+                onClick={() => onToggleBrbSlate(!brbActive)}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md border text-xs font-bold uppercase transition cursor-pointer ${
+                  brbActive
+                    ? 'bg-amber-500 text-slate-950 border-amber-400'
+                    : 'bg-amber-950/40 hover:bg-amber-950/80 border-amber-500/40 text-amber-300'
+                }`}
+                title="Emergency Panic Slate: Seamlessly switch to loopable BRB Intermission Slate"
+              >
+                <AlertOctagon className="w-3.5 h-3.5" />
+                <span>{brbActive ? 'Exit BRB Slate' : 'BRB Slate'}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => onStopBroadcast(true)}
@@ -119,6 +152,66 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
           )}
         </div>
       </footer>
+
+      {/* Pre-Flight API Sync Failure Fallback HUD Modal */}
+      <AnimatePresence>
+        {preFlightWarningPrompt && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 font-mono"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="w-full max-w-lg rounded-lg bg-[#0d1119] border border-amber-500/50 shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-4 bg-amber-950/30 border-b border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <AlertTriangle className="w-5 h-5 text-amber-400" />
+                  <h3 className="text-sm font-bold text-slate-100 uppercase">
+                    Pre-Flight Metadata Sync Warning
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={onDismissPreFlightPrompt}
+                  className="text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3 text-xs text-slate-300">
+                <p className="text-amber-300 font-semibold">{preFlightWarningPrompt}</p>
+                <p className="text-slate-400">
+                  Your local FFmpeg pipeline and configured RTMP stream keys are ready. You can
+                  bypass the external API metadata step and start streaming directly via RTMP.
+                </p>
+              </div>
+
+              <div className="px-5 py-3 bg-[#090c12] border-t border-slate-800 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={onDismissPreFlightPrompt}
+                  className="px-4 py-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
+                >
+                  Abort
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFallbackStart}
+                  className="px-5 py-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold uppercase cursor-pointer"
+                >
+                  Fall Back to Manual RTMP Stream
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Confirmation Safety Modal */}
       <AnimatePresence>
@@ -155,9 +248,9 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
 
                   <div className="p-5 space-y-4 text-xs text-slate-300">
                     <p>
-                      You are about to launch a local FFmpeg tee-muxer pipeline streaming pre-recorded
-                      video directly to <strong>{enabledDestinations.length}</strong> live RTMP/RTMPS
-                      endpoints:
+                      You are about to execute the Pre-Flight Metadata Hook and launch a local
+                      FFmpeg tee-muxer pipeline to <strong>{enabledDestinations.length}</strong>{' '}
+                      live RTMP/RTMPS endpoints:
                     </p>
 
                     <div className="p-3 rounded bg-slate-950 border border-slate-800 space-y-1.5">
@@ -200,7 +293,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
                       onClick={handleConfirmStart}
                       className="px-5 py-2 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold uppercase cursor-pointer"
                     >
-                      Launch FFmpeg Stream
+                      Launch Pre-Flight & Stream
                     </button>
                   </div>
                 </>
@@ -223,9 +316,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
                   </div>
 
                   <div className="p-5 space-y-3 text-xs text-slate-300">
-                    <p>
-                      Choose how to terminate the active FFmpeg broadcast process:
-                    </p>
+                    <p>Choose how to terminate the active FFmpeg broadcast process:</p>
                     <ul className="space-y-2 text-[11px] text-slate-400 bg-slate-950 p-3 rounded border border-slate-800">
                       <li>
                         • <strong className="text-emerald-300">Graceful Shutdown (q / SIGINT):</strong>{' '}

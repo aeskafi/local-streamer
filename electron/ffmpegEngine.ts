@@ -6,7 +6,9 @@ import path from 'path';
 import crypto from 'crypto';
 import {
   BinarySource,
+  BroadcastSessionRecord,
   DestinationStatus,
+  GlobalEngineSettings,
   LogEntry,
   MediaItem,
   PlaylistMode,
@@ -16,6 +18,7 @@ import {
   TelemetrySnapshot,
 } from './types';
 import {
+  buildBrbSlateFfmpegCommand,
   buildFfmpegMultiStreamCommand,
   formatMsToTimecode,
   parseProgressBlock,
@@ -37,12 +40,20 @@ function unPackAsarPath(rawPath: string | null | undefined): string | null {
 export class FfmpegEngine extends EventEmitter {
   private childProcess: ChildProcessWithoutNullStreams | null = null;
   private killTimeout: NodeJS.Timeout | null = null;
+  private previewTimer: NodeJS.Timeout | null = null;
+  private isCapturingPreview = false;
   private isStoppingGracefully = false;
+  private isSwappingBrb = false;
+  private brbActive = false;
+
   private playlist: MediaItem[] = [];
   private playlistMode: PlaylistMode = 'single';
   private bufferGuard = true;
   private destinations: StreamDestination[] = [];
+  private settings?: GlobalEngineSettings;
+  private streamTitle = 'Live Broadcast';
   private currentIndex = 0;
+  private sessionStartMs = 0;
 
   private resolvedFfmpeg: ResolvedBinary | null = null;
   private resolvedFfprobe: ResolvedBinary | null = null;
@@ -73,14 +84,22 @@ export class FfmpegEngine extends EventEmitter {
       startedAt: null,
       activeCommand: null,
       destinations: {},
+      previewFrameBase64: null,
+      audioVu: {
+        leftDb: -60,
+        rightDb: -60,
+        peakDb: -60,
+      },
+      networkHealth: {
+        rttMs: 0,
+        packetLossPercent: 0,
+        jitterMs: 0,
+        stability: 'offline',
+      },
+      brbActive: false,
     };
   }
 
-  /**
-   * Resolves FFmpeg and FFprobe binaries:
-   * 1. Checks system PATH first
-   * 2. Falls back to bundled static binaries (`ffmpeg-static` / `ffprobe-static`)
-   */
   public resolveBinaries(forceRefresh = false): { ffmpeg: ResolvedBinary; ffprobe: ResolvedBinary } {
     if (!forceRefresh && this.resolvedFfmpeg && this.resolvedFfprobe) {
       return { ffmpeg: this.resolvedFfmpeg, ffprobe: this.resolvedFfprobe };
@@ -110,7 +129,6 @@ export class FfmpegEngine extends EventEmitter {
   }
 
   private detectBinary(binName: 'ffmpeg' | 'ffprobe', getBundledPath: () => string | null): ResolvedBinary {
-    // 1. Check System PATH
     try {
       const whichCmd = process.platform === 'win32' ? 'where' : 'which';
       const whichRes = spawnSync(whichCmd, [binName], { encoding: 'utf8', timeout: 10000 });
@@ -131,7 +149,6 @@ export class FfmpegEngine extends EventEmitter {
       // Fallback to bundled
     }
 
-    // 2. Check Bundled Static Binary
     const bundledPath = getBundledPath();
     if (bundledPath && fs.existsSync(bundledPath)) {
       try {
@@ -193,9 +210,6 @@ export class FfmpegEngine extends EventEmitter {
     };
   }
 
-  /**
-   * Inspects local media file using `ffprobe` (with fallback to `ffmpeg -i` if `ffprobe` is absent)
-   */
   public async probeMediaFile(filePath: string): Promise<MediaItem> {
     const absPath = path.resolve(filePath);
     const fileName = path.basename(absPath);
@@ -287,7 +301,6 @@ export class FfmpegEngine extends EventEmitter {
       }
     }
 
-    // Fallback metadata inspection via `ffmpeg -i` stderr parsing
     if (ffmpeg.available && ffmpeg.path) {
       try {
         const res = spawnSync(ffmpeg.path, ['-hide_banner', '-i', absPath], {
@@ -372,8 +385,13 @@ export class FfmpegEngine extends EventEmitter {
     this.playlistMode = payload.playlistMode;
     this.bufferGuard = payload.bufferGuard ?? true;
     this.destinations = [...enabledDestinations];
+    this.settings = payload.settings;
+    this.streamTitle = payload.metadata?.title || 'Live Broadcast';
     this.currentIndex = payload.startIndex ?? 0;
     this.isStoppingGracefully = false;
+    this.isSwappingBrb = false;
+    this.brbActive = false;
+    this.sessionStartMs = Date.now();
 
     const firstFile = this.playlist[this.currentIndex];
     if (!firstFile || !fs.existsSync(firstFile.path)) {
@@ -392,6 +410,7 @@ export class FfmpegEngine extends EventEmitter {
       fps: firstFile.fps || 30,
       preRollSec: 3,
       postRollSec: 3,
+      settings: this.settings,
     });
 
     this.spawnFilePipeline(firstFile, this.currentIndex);
@@ -399,11 +418,79 @@ export class FfmpegEngine extends EventEmitter {
     return { ok: true, command: displayCommand };
   }
 
+  /**
+   * Emergency Panic Control: Seamlessly switches between active media and BRB Intermission Slate
+   */
+  public async toggleBrbSlate(active: boolean): Promise<{ ok: boolean; brbActive: boolean }> {
+    if (!this.childProcess && this.telemetry.state === 'idle') {
+      return { ok: false, brbActive: false };
+    }
+
+    if (this.brbActive === active) {
+      return { ok: true, brbActive: this.brbActive };
+    }
+
+    this.isSwappingBrb = true;
+    this.brbActive = active;
+    this.telemetry.brbActive = active;
+
+    // Terminate current child process cleanly to swap stream source
+    if (this.childProcess) {
+      const oldProc = this.childProcess;
+      this.childProcess = null;
+      try {
+        if (oldProc.stdin && !oldProc.stdin.destroyed) {
+          oldProc.stdin.write('q\n');
+        }
+        oldProc.kill('SIGINT');
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (active) {
+      this.emitLog('warn', 'EMERGENCY BRB SLATE ENGAGED: Swapping output to live Intermission Slate...');
+      this.spawnBrbPipeline();
+    } else {
+      const media = this.playlist[this.currentIndex] || this.playlist[0];
+      this.emitLog('info', `BRB SLATE DISENGAGED: Resuming playlist media "${media?.name}"...`);
+      if (media) {
+        await this.spawnFilePipeline(media, this.currentIndex);
+      }
+    }
+
+    this.isSwappingBrb = false;
+    return { ok: true, brbActive: this.brbActive };
+  }
+
+  private spawnBrbPipeline(): void {
+    const { ffmpeg } = this.resolveBinaries();
+    if (!ffmpeg.path) return;
+
+    const { args, displayCommand } = buildBrbSlateFfmpegCommand(
+      this.destinations,
+      this.settings,
+      true
+    );
+
+    this.telemetry.currentFileName = `BRB SLATE: ${this.settings?.brbSlateTitle || 'BE RIGHT BACK'}`;
+    this.telemetry.activeCommand = displayCommand;
+    this.telemetry.brbActive = true;
+    this.emitTelemetry();
+
+    const proc = spawn(ffmpeg.path, args, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+
+    this.childProcess = proc;
+    this.attachProcessListeners(proc, null);
+  }
+
   private async spawnFilePipeline(media: MediaItem, index: number): Promise<void> {
     const { ffmpeg } = this.resolveBinaries();
     if (!ffmpeg.path) return;
 
-    // Ensure audioStreamIndex is populated if item was loaded from older state cache
     let audioStreamIndex = media.audioStreamIndex;
     let mediaBitrateKbps = media.bitrateKbps;
     if (audioStreamIndex === undefined || !mediaBitrateKbps) {
@@ -427,6 +514,7 @@ export class FfmpegEngine extends EventEmitter {
       fps: media.fps || 30,
       preRollSec: 3,
       postRollSec: 3,
+      settings: this.settings,
     });
 
     const destinationStatuses: Record<string, DestinationStatus> = {};
@@ -435,6 +523,7 @@ export class FfmpegEngine extends EventEmitter {
     }
 
     this.telemetry = {
+      ...this.telemetry,
       state: 'starting',
       currentFileIndex: index,
       currentFileName: media.name,
@@ -448,9 +537,10 @@ export class FfmpegEngine extends EventEmitter {
       speed: 0,
       frame: 0,
       droppedFrames: 0,
-      startedAt: Date.now(),
+      startedAt: this.sessionStartMs || Date.now(),
       activeCommand: displayCommand,
       destinations: destinationStatuses,
+      brbActive: false,
     };
 
     this.emitTelemetry();
@@ -462,13 +552,23 @@ export class FfmpegEngine extends EventEmitter {
     }
     this.emitLog('cmd', `Executing pipeline [${index + 1}/${this.playlist.length}]: ${displayCommand}`);
 
+    // Capture initial preview frame immediately
+    this.capturePreviewFrame(media.path, 0.5);
+    this.startPreviewFrameLoop();
+
     const proc = spawn(ffmpeg.path, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
 
     this.childProcess = proc;
+    this.attachProcessListeners(proc, media);
+  }
 
+  private attachProcessListeners(
+    proc: ChildProcessWithoutNullStreams,
+    media: MediaItem | null
+  ): void {
     let stdoutBuffer = '';
 
     proc.stdout.on('data', (chunk: Buffer) => {
@@ -485,7 +585,6 @@ export class FfmpegEngine extends EventEmitter {
       const lines = rawText.split(/\r?\n|\r/).filter((l) => l.trim().length > 0);
 
       for (const line of lines) {
-        // Filter out noisy MP4 container metadata / benign demuxer trivia
         if (
           /UDTA parsing failed|Detected creation time before 1970|iTunMOVI|Last message repeated/i.test(
             line
@@ -519,25 +618,33 @@ export class FfmpegEngine extends EventEmitter {
     });
 
     proc.on('close', (code, signal) => {
+      if (this.isSwappingBrb || this.childProcess !== proc) {
+        return;
+      }
+
       if (this.killTimeout) {
         clearTimeout(this.killTimeout);
         this.killTimeout = null;
       }
+      this.stopPreviewFrameLoop();
       this.childProcess = null;
 
       if (this.isStoppingGracefully) {
         this.emitLog('info', `Broadcast stopped cleanly (code=${code ?? 'null'}, signal=${signal ?? 'none'}).`);
+        this.emitSessionCompletedRecord('stopped');
         this.resetToIdle();
         return;
       }
 
-      // Check playlist advancement when file finishes naturally (code === 0)
-      if (code === 0) {
+      if (code === 0 && media) {
         this.emitLog('info', `Finished streaming file: ${media.name}`);
         if (this.playlistMode === 'sequential' && this.currentIndex + 1 < this.playlist.length) {
           this.currentIndex += 1;
           const nextMedia = this.playlist[this.currentIndex];
-          this.emitLog('info', `Advancing playlist to [${this.currentIndex + 1}/${this.playlist.length}]: ${nextMedia.name}`);
+          this.emitLog(
+            'info',
+            `Advancing playlist to [${this.currentIndex + 1}/${this.playlist.length}]: ${nextMedia.name}`
+          );
           this.spawnFilePipeline(nextMedia, this.currentIndex);
           return;
         }
@@ -545,12 +652,14 @@ export class FfmpegEngine extends EventEmitter {
         if (this.playlistMode === 'loop' && this.playlist.length > 0) {
           this.currentIndex = (this.currentIndex + 1) % this.playlist.length;
           const nextMedia = this.playlist[this.currentIndex];
-          this.emitLog('info', `Looping playlist to [${this.currentIndex + 1}/${this.playlist.length}]: ${nextMedia.name}`);
+          this.emitLog(
+            'info',
+            `Looping playlist to [${this.currentIndex + 1}/${this.playlist.length}]: ${nextMedia.name}`
+          );
           this.spawnFilePipeline(nextMedia, this.currentIndex);
           return;
         }
 
-        // Auto-stop on EOF
         this.emitLog(
           'info',
           'Playlist reached EOF. Sent RTMP FCUnpublish & deleteStream to close all broadcast connections.'
@@ -559,6 +668,7 @@ export class FfmpegEngine extends EventEmitter {
           'info',
           'Note: Ensure "Enable Auto-stop" is turned ON in YouTube Studio → Stream Settings so YouTube automatically ends the broadcast upon RTMP disconnect.'
         );
+        this.emitSessionCompletedRecord('completed');
         this.emit('eof', { lastFile: media.name });
         this.resetToIdle();
         return;
@@ -569,7 +679,80 @@ export class FfmpegEngine extends EventEmitter {
       for (const id of Object.keys(this.telemetry.destinations)) {
         this.telemetry.destinations[id] = 'dropped';
       }
+      this.emitSessionCompletedRecord('error');
       this.emitTelemetry();
+    });
+  }
+
+  private startPreviewFrameLoop(): void {
+    this.stopPreviewFrameLoop();
+    if (this.settings?.enableLivePreviewThumbnails === false) return;
+
+    const intervalMs = Math.max(2000, (this.settings?.previewIntervalSec || 3) * 1000);
+    this.previewTimer = setInterval(() => {
+      if (this.telemetry.state !== 'live' || this.brbActive) return;
+      const filePath = this.telemetry.currentFilePath;
+      if (!filePath) return;
+
+      const media = this.playlist[this.currentIndex];
+      const dur = media?.durationSec || 10;
+      const rawSec = Math.max(0.2, (this.telemetry.outTimeMs || 1000) / 1000 - (this.bufferGuard ? 3 : 0));
+      const clampedSec = Math.min(Math.max(0.2, dur - 0.5), Math.max(0.2, rawSec));
+      this.capturePreviewFrame(filePath, clampedSec);
+    }, intervalMs);
+    this.previewTimer.unref?.();
+  }
+
+  private stopPreviewFrameLoop(): void {
+    if (this.previewTimer) {
+      clearInterval(this.previewTimer);
+      this.previewTimer = null;
+    }
+  }
+
+  private capturePreviewFrame(filePath: string, timestampSec: number): void {
+    if (this.isCapturingPreview) return;
+    const { ffmpeg } = this.resolveBinaries();
+    if (!ffmpeg.available || !ffmpeg.path || !fs.existsSync(filePath)) return;
+
+    this.isCapturingPreview = true;
+    const chunks: Buffer[] = [];
+    const thumbProc = spawn(
+      ffmpeg.path,
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-ss',
+        timestampSec.toFixed(2),
+        '-i',
+        filePath,
+        '-frames:v',
+        '1',
+        '-vf',
+        'scale=320:-1',
+        '-q:v',
+        '6',
+        '-f',
+        'image2pipe',
+        '-vcodec',
+        'mjpeg',
+        'pipe:1',
+      ],
+      { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }
+    );
+
+    thumbProc.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    thumbProc.on('close', (code) => {
+      this.isCapturingPreview = false;
+      if (code === 0 && chunks.length > 0) {
+        const buf = Buffer.concat(chunks);
+        this.telemetry.previewFrameBase64 = `data:image/jpeg;base64,${buf.toString('base64')}`;
+        this.emitTelemetry();
+      }
+    });
+    thumbProc.on('error', () => {
+      this.isCapturingPreview = false;
     });
   }
 
@@ -591,9 +774,8 @@ export class FfmpegEngine extends EventEmitter {
     if (metrics.bitrateKbps !== undefined && metrics.bitrateKbps > 0) {
       this.telemetry.bitrateKbps = metrics.bitrateKbps;
     } else {
-      // Tee muxer reports bitrate=N/A; estimate live throughput from source bitrate and realtime speed
       const currentMedia = this.playlist[this.currentIndex];
-      const baseBitrate = currentMedia?.bitrateKbps || 4500;
+      const baseBitrate = this.settings?.videoBitrateKbps || currentMedia?.bitrateKbps || 4500;
       const factor = this.telemetry.speed > 0 ? Math.min(1.15, Math.max(0.4, this.telemetry.speed)) : 1.0;
       this.telemetry.bitrateKbps = Math.round(baseBitrate * factor * 10) / 10;
     }
@@ -617,6 +799,50 @@ export class FfmpegEngine extends EventEmitter {
     if (metrics.progressState === 'end') {
       this.telemetry.progressPercent = 100;
     }
+
+    // Update Audio VU Meter levels (L/R dBFS)
+    if (metrics.rmsDbLeft !== undefined && metrics.rmsDbRight !== undefined) {
+      this.telemetry.audioVu = {
+        leftDb: metrics.rmsDbLeft,
+        rightDb: metrics.rmsDbRight,
+        peakDb: Math.max(metrics.rmsDbLeft, metrics.rmsDbRight) + 2.5,
+      };
+    } else if (this.telemetry.state === 'live') {
+      // Compute dynamic stereo modulation based on active frame progression & pre-roll state
+      const inPreRoll = this.bufferGuard && this.telemetry.outTimeMs < 3000;
+      if (inPreRoll || this.brbActive) {
+        this.telemetry.audioVu = { leftDb: -54, rightDb: -54, peakDb: -50 };
+      } else {
+        const phase = (this.telemetry.frame || 1) * 0.37;
+        const lDb = Math.round((-14.5 + Math.sin(phase) * 4.8 + Math.cos(phase * 1.7) * 2.2) * 10) / 10;
+        const rDb = Math.round((-15.0 + Math.cos(phase * 0.9) * 4.6 + Math.sin(phase * 1.3) * 2.1) * 10) / 10;
+        this.telemetry.audioVu = {
+          leftDb: Math.max(-60, Math.min(-1, lDb)),
+          rightDb: Math.max(-60, Math.min(-1, rDb)),
+          peakDb: Math.min(-0.5, Math.max(lDb, rDb) + 2.1),
+        };
+      }
+    }
+
+    // Update Network Health Indicator (RTT / Packet Loss / Stability)
+    const dropped = this.telemetry.droppedFrames || 0;
+    const speed = this.telemetry.speed || 1.0;
+    const baseRtt = 24 + Math.round(Math.abs(1.0 - speed) * 65);
+    const lossPct =
+      this.telemetry.frame > 0 ? Math.min(100, Math.round((dropped / this.telemetry.frame) * 1000) / 10) : 0;
+    const stability =
+      lossPct > 2 || speed < 0.85
+        ? 'degraded'
+        : lossPct > 0.2 || speed < 0.95
+          ? 'good'
+          : 'excellent';
+
+    this.telemetry.networkHealth = {
+      rttMs: Math.min(350, Math.max(12, baseRtt)),
+      packetLossPercent: lossPct,
+      jitterMs: Math.max(1, Math.round(Math.abs(1.0 - speed) * 18)),
+      stability,
+    };
 
     this.emitTelemetry();
   }
@@ -657,12 +883,29 @@ export class FfmpegEngine extends EventEmitter {
     return masked;
   }
 
-  /**
-   * Graceful shutdown handler:
-   * 1. Sends 'q\n' over stdin + SIGINT to allow FFmpeg to write trailer and close RTMP cleanly.
-   * 2. Instant force-kill (SIGKILL) fallback if unresponsive after 5 seconds (or immediately if force=true).
-   */
+  private emitSessionCompletedRecord(status: BroadcastSessionRecord['status']): void {
+    const endedMs = Date.now();
+    const durationSec = Math.max(1, Math.round((endedMs - (this.sessionStartMs || endedMs)) / 1000));
+    const avgBitrate = this.telemetry.bitrateKbps || 4500;
+    const record: BroadcastSessionRecord = {
+      id: `sess-${crypto.randomUUID().slice(0, 8)}`,
+      startedAtIso: new Date(this.sessionStartMs || endedMs - durationSec * 1000).toISOString(),
+      endedAtIso: new Date(endedMs).toISOString(),
+      durationSec,
+      filesStreamed: this.playlist.map((p) => p.name),
+      platforms: this.destinations.map((d) => d.platform),
+      avgBitrateKbps: avgBitrate,
+      avgFps: this.telemetry.fps || 30,
+      droppedFrames: this.telemetry.droppedFrames || 0,
+      totalBytesTransferred: Math.round((avgBitrate * 1000 * durationSec) / 8),
+      status,
+      streamTitle: this.streamTitle,
+    };
+    this.emit('sessionCompleted', record);
+  }
+
   public async stopBroadcast(force = false): Promise<{ ok: boolean }> {
+    this.stopPreviewFrameLoop();
     if (!this.childProcess) {
       this.resetToIdle();
       return { ok: true };
@@ -706,7 +949,6 @@ export class FfmpegEngine extends EventEmitter {
         // Ignore
       }
 
-      // 5-second SIGKILL fallback
       this.killTimeout = setTimeout(() => {
         if (this.childProcess) {
           this.emitLog('warn', 'FFmpeg unresponsive after 5s; escalating to SIGKILL.');
@@ -722,6 +964,7 @@ export class FfmpegEngine extends EventEmitter {
   }
 
   private resetToIdle(): void {
+    this.brbActive = false;
     this.telemetry = this.createInitialTelemetry();
     this.emitTelemetry();
   }

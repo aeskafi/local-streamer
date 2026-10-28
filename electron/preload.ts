@@ -1,7 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
+  BroadcastMetadata,
+  ConnectedAccount,
   ElectronBridgeAPI,
+  GlobalEngineSettings,
   LogEntry,
+  OAuthProvider,
   PersistedAppState,
   ScheduleConfig,
   StartBroadcastPayload,
@@ -14,13 +18,29 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
   getPersistedState: () => ipcRenderer.invoke('state:get'),
   savePersistedState: (partial: Partial<PersistedAppState>) => ipcRenderer.invoke('state:save', partial),
   selectVideoFiles: () => ipcRenderer.invoke('dialog:selectVideos'),
+  selectImageFile: () => ipcRenderer.invoke('dialog:selectImage'),
   probeFiles: (filePaths: string[]) => ipcRenderer.invoke('media:probe', filePaths),
   startBroadcast: (payload: StartBroadcastPayload) => ipcRenderer.invoke('stream:start', payload),
   stopBroadcast: (force?: boolean) => ipcRenderer.invoke('stream:stop', Boolean(force)),
-  getCommandPreview: (payload: { filePath: string; destinations: StreamDestination[] }) =>
-    ipcRenderer.invoke('stream:previewCommand', payload),
+  toggleBrbSlate: (active: boolean) => ipcRenderer.invoke('stream:toggleBrb', Boolean(active)),
+  getCommandPreview: (payload: {
+    filePath: string;
+    destinations: StreamDestination[];
+    settings?: GlobalEngineSettings;
+    bufferGuard?: boolean;
+  }) => ipcRenderer.invoke('stream:previewCommand', payload),
   configureSchedule: (schedule: ScheduleConfig) => ipcRenderer.invoke('schedule:configure', schedule),
 
+  // OAuth 2.0 & Accounts
+  startOAuthFlow: (provider: OAuthProvider) => ipcRenderer.invoke('oauth:start', provider),
+  disconnectOAuthAccount: (provider: OAuthProvider) => ipcRenderer.invoke('oauth:disconnect', provider),
+  refreshOAuthToken: (provider: OAuthProvider) => ipcRenderer.invoke('oauth:refresh', provider),
+
+  // Pre-Flight & Metadata
+  syncBroadcastMetadata: (metadata: BroadcastMetadata) => ipcRenderer.invoke('metadata:sync', metadata),
+  searchTwitchCategories: (query: string) => ipcRenderer.invoke('twitch:searchCategories', query),
+
+  // Subscriptions
   onTelemetry: (callback: (snapshot: TelemetrySnapshot) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: TelemetrySnapshot) => callback(snapshot);
     ipcRenderer.on('stream:telemetry', handler);
@@ -43,6 +63,15 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
     const handler = () => callback();
     ipcRenderer.on('schedule:triggered', handler);
     return () => ipcRenderer.removeListener('schedule:triggered', handler);
+  },
+
+  onOAuthUpdated: (callback: (accounts: Record<OAuthProvider, ConnectedAccount>) => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      accounts: Record<OAuthProvider, ConnectedAccount>
+    ) => callback(accounts);
+    ipcRenderer.on('oauth:updated', handler);
+    return () => ipcRenderer.removeListener('oauth:updated', handler);
   },
 
   getFilePathForDroppedFile: (file: File): string => {

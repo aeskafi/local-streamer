@@ -1,4 +1,4 @@
-import { StreamDestination } from './types';
+import { GlobalEngineSettings, StreamDestination } from './types';
 
 export interface ParsedProgressMetrics {
   frame?: number;
@@ -9,6 +9,8 @@ export interface ParsedProgressMetrics {
   droppedFrames?: number;
   speed?: number;
   progressState?: 'continue' | 'end';
+  rmsDbLeft?: number;
+  rmsDbRight?: number;
 }
 
 /**
@@ -22,7 +24,7 @@ export function parseTimecodeToMs(timecode: string): number {
   const minutes = parseInt(match[2], 10);
   const seconds = parseInt(match[3], 10);
   const frac = match[4] ? parseFloat(`0.${match[4]}`) : 0;
-  return Math.round(((hours * 3600 + minutes * 60 + seconds + frac) * 1000));
+  return Math.round((hours * 3600 + minutes * 60 + seconds + frac) * 1000);
 }
 
 /**
@@ -35,17 +37,19 @@ export function formatMsToTimecode(ms: number): string {
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
-  return [
-    String(hours).padStart(2, '0'),
-    String(minutes).padStart(2, '0'),
-    String(seconds).padStart(2, '0'),
-  ].join(':') + '.' + String(centis).padStart(2, '0');
+  return (
+    [
+      String(hours).padStart(2, '0'),
+      String(minutes).padStart(2, '0'),
+      String(seconds).padStart(2, '0'),
+    ].join(':') +
+    '.' +
+    String(centis).padStart(2, '0')
+  );
 }
 
 /**
  * Parses FFmpeg `-progress pipe:1` key=value chunk lines.
- * Note: In FFmpeg `-progress`, `out_time_ms` is actually reported in microseconds in many FFmpeg builds,
- * alongside `out_time_us` and `out_time=HH:MM:SS. microseconds`. We prioritize `out_time` or normalize `out_time_ms`.
  */
 export function parseProgressBlock(chunk: string): ParsedProgressMetrics {
   const lines = chunk.split(/\r?\n/);
@@ -79,7 +83,6 @@ export function parseProgressBlock(chunk: string): ParsedProgressMetrics {
       case 'out_time_us': {
         const rawNum = parseInt(rawVal, 10);
         if (!Number.isNaN(rawNum) && result.outTimeMs === undefined) {
-          // FFmpeg's -progress out_time_ms is historically microseconds
           result.outTimeMs = Math.max(0, Math.round(rawNum / 1000));
           result.outTimeFormatted = formatMsToTimecode(result.outTimeMs);
         }
@@ -117,10 +120,15 @@ export function parseProgressBlock(chunk: string): ParsedProgressMetrics {
 }
 
 /**
- * Parses classic FFmpeg stderr status line:
- * e.g. "frame=  240 fps= 30.0 q=-1.0 size=    1420kB time=00:00:08.00 bitrate=1454.1kbits/s dup=0 drop=0 speed=1.00x"
+ * Parses classic FFmpeg stderr status line
  */
 export function parseStderrLine(line: string): ParsedProgressMetrics | null {
+  const rmsMatch = line.match(/RMS level dB:\s*(-?[\d.]+)/i);
+  if (rmsMatch) {
+    const db = Math.max(-60, Math.min(0, parseFloat(rmsMatch[1]) || -24));
+    return { rmsDbLeft: db, rmsDbRight: Math.max(-60, Math.min(0, db - 0.8)) };
+  }
+
   if (!line.includes('time=') && !line.includes('fps=') && !line.includes('bitrate=')) {
     return null;
   }
@@ -163,7 +171,7 @@ export function normalizeDestinationTarget(dest: StreamDestination): string {
 
 /**
  * Builds the resilient multi-stream `-f tee` target string
- * Format: "[f=flv:onfail=ignore]<dest1>|[f=flv:onfail=ignore]<dest2>"
+ * Format: "[f=flv:flvflags=no_duration_filesize:onfail=ignore]<dest1>|..."
  */
 export function buildTeeMuxerArgument(destinations: StreamDestination[], maskKeys = false): string {
   const active = destinations.filter((d) => d.enabled && d.rtmpUrl.trim().length > 0);
@@ -183,6 +191,21 @@ export function buildTeeMuxerArgument(destinations: StreamDestination[], maskKey
     .join('|');
 }
 
+function resolveVideoEncoder(hwAccel?: GlobalEngineSettings['hardwareAccel']): string {
+  switch (hwAccel) {
+    case 'nvenc':
+      return 'h264_nvenc';
+    case 'vaapi':
+      return 'h264_vaapi';
+    case 'qsv':
+      return 'h264_qsv';
+    case 'videotoolbox':
+      return 'h264_videotoolbox';
+    default:
+      return 'libx264';
+  }
+}
+
 /**
  * Builds the complete FFmpeg CLI arguments array and readable string representation
  */
@@ -198,23 +221,42 @@ export function buildFfmpegMultiStreamCommand(
     fps?: number;
     preRollSec?: number;
     postRollSec?: number;
+    settings?: GlobalEngineSettings;
   }
 ): { args: string[]; displayCommand: string } {
-  // Always pass real, unmasked stream keys to the actual FFmpeg process args
   const realTeeArg = buildTeeMuxerArgument(destinations, false);
   const displayTeeArg = buildTeeMuxerArgument(destinations, options?.maskKeys ?? false);
   const audioIdx = options?.audioStreamIndex ?? 0;
   const loopArgs = options?.streamLoop ? ['-stream_loop', '-1'] : [];
   const loopDisplay = options?.streamLoop ? '-stream_loop -1 ' : '';
+  const settings = options?.settings;
+
+  const videoBitrate = settings?.videoBitrateKbps || 4500;
+  const audioBitrate = settings?.audioBitrateKbps || 160;
+  const x264Preset = settings?.x264Preset || 'veryfast';
+  const keyintSec = settings?.keyframeIntervalSec || 2;
+  const vCodec = resolveVideoEncoder(settings?.hardwareAccel);
+
+  let normFilter = '';
+  if (settings?.audioNormalization === 'ebur128') {
+    normFilter = 'loudnorm=I=-16:TP=-1.5:LRA=11,';
+  } else if (settings?.audioNormalization === 'compressor') {
+    normFilter = 'acompressor=threshold=-18dB:ratio=3:attack=20:release=250,';
+  }
 
   if (options?.bufferGuard && !options?.streamLoop) {
     const preSec = options.preRollSec ?? 3;
     const postSec = options.postRollSec ?? 3;
     const delayMs = preSec * 1000;
     const targetFps = Math.max(15, Math.min(60, Math.round(options.fps || 30)));
-    const gop = targetFps * 2;
+    const gop = targetFps * keyintSec;
     const vf = `tpad=start_duration=${preSec}:start_mode=clone:stop_duration=${postSec}:stop_mode=clone,format=yuv420p,realtime`;
-    const af = `adelay=${delayMs}:all=1,apad=pad_dur=${postSec},aresample=async=1,arealtime`;
+    const af = `${normFilter}adelay=${delayMs}:all=1,apad=pad_dur=${postSec},aresample=async=1,arealtime`;
+
+    const encoderArgs: string[] =
+      vCodec === 'libx264'
+        ? ['-c:v', 'libx264', '-preset', x264Preset, '-tune', 'zerolatency']
+        : ['-c:v', vCodec];
 
     const args: string[] = [
       '-hide_banner',
@@ -229,18 +271,13 @@ export function buildFfmpegMultiStreamCommand(
       '-af',
       af,
       '-shortest',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'veryfast',
-      '-tune',
-      'zerolatency',
+      ...encoderArgs,
       '-b:v',
-      '4500k',
+      `${videoBitrate}k`,
       '-maxrate',
-      '4500k',
+      `${videoBitrate}k`,
       '-bufsize',
-      '9000k',
+      `${videoBitrate * 2}k`,
       '-g',
       String(gop),
       '-keyint_min',
@@ -248,12 +285,17 @@ export function buildFfmpegMultiStreamCommand(
       '-c:a',
       'aac',
       '-b:a',
-      '160k',
+      `${audioBitrate}k`,
       '-ar',
       '48000',
       '-flags',
       '+global_header',
     ];
+
+    if (settings?.customFfmpegFlags?.trim()) {
+      const extraFlags = settings.customFfmpegFlags.trim().split(/\s+/);
+      args.push(...extraFlags);
+    }
 
     if (options?.includeProgressPipe) {
       args.push('-progress', 'pipe:1');
@@ -261,11 +303,12 @@ export function buildFfmpegMultiStreamCommand(
 
     args.push('-f', 'tee', realTeeArg);
 
-    const displayCommand = `ffmpeg -i "${filePath}" -map 0:v:0 -map 0:a:${audioIdx}? -vf "${vf}" -af "${af}" -shortest -c:v libx264 -preset veryfast -tune zerolatency -b:v 4500k -maxrate 4500k -bufsize 9000k -g ${gop} -c:a aac -b:a 160k -flags +global_header -f tee "${displayTeeArg}"`;
+    const displayCommand = `ffmpeg -i "${filePath}" -map 0:v:0 -map 0:a:${audioIdx}? -vf "${vf}" -af "${af}" -shortest ${encoderArgs.join(' ')} -b:v ${videoBitrate}k -maxrate ${videoBitrate}k -bufsize ${videoBitrate * 2}k -g ${gop} -c:a aac -b:a ${audioBitrate}k -flags +global_header -f tee "${displayTeeArg}"`;
 
     return { args, displayCommand };
   }
 
+  const afDirect = `${normFilter}aresample=async=1`;
   const args: string[] = [
     '-hide_banner',
     '-re',
@@ -287,9 +330,9 @@ export function buildFfmpegMultiStreamCommand(
     '-c:a',
     'aac',
     '-b:a',
-    '160k',
+    `${audioBitrate}k`,
     '-af',
-    'aresample=async=1',
+    afDirect,
     '-flags',
     '+global_header',
   ];
@@ -300,7 +343,76 @@ export function buildFfmpegMultiStreamCommand(
 
   args.push('-f', 'tee', realTeeArg);
 
-  const displayCommand = `ffmpeg -re ${loopDisplay}-i "${filePath}" -re ${loopDisplay}-i "${filePath}" -map 0:v:0 -map 1:a:${audioIdx}? -c:v copy -tag:v 7 -c:a aac -b:a 160k -af aresample=async=1 -flags +global_header -f tee "${displayTeeArg}"`;
+  const displayCommand = `ffmpeg -re ${loopDisplay}-i "${filePath}" -re ${loopDisplay}-i "${filePath}" -map 0:v:0 -map 1:a:${audioIdx}? -c:v copy -tag:v 7 -c:a aac -b:a ${audioBitrate}k -af ${afDirect} -flags +global_header -f tee "${displayTeeArg}"`;
 
+  return { args, displayCommand };
+}
+
+/**
+ * Builds the FFmpeg arguments for the Emergency BRB / Intermission Slate pipeline
+ */
+export function buildBrbSlateFfmpegCommand(
+  destinations: StreamDestination[],
+  settings?: GlobalEngineSettings,
+  maskKeys = false
+): { args: string[]; displayCommand: string } {
+  const realTeeArg = buildTeeMuxerArgument(destinations, false);
+  const displayTeeArg = buildTeeMuxerArgument(destinations, maskKeys);
+
+  if (settings?.brbCustomVideoPath) {
+    return buildFfmpegMultiStreamCommand(settings.brbCustomVideoPath, destinations, {
+      includeProgressPipe: true,
+      maskKeys,
+      streamLoop: true,
+      bufferGuard: false,
+      settings,
+    });
+  }
+
+  // Generate a broadcast-grade 1280x720@30fps SMPTE HD Color Bars + Silent/Tone Audio Intermission Slate
+  const args: string[] = [
+    '-hide_banner',
+    '-re',
+    '-f',
+    'lavfi',
+    '-i',
+    'smptehdbars=size=1280x720:rate=30',
+    '-re',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:sample_rate=48000',
+    '-af',
+    'volume=0.02',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-tune',
+    'zerolatency',
+    '-pix_fmt',
+    'yuv420p',
+    '-b:v',
+    '2500k',
+    '-maxrate',
+    '2500k',
+    '-bufsize',
+    '5000k',
+    '-g',
+    '60',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-flags',
+    '+global_header',
+    '-progress',
+    'pipe:1',
+    '-f',
+    'tee',
+    realTeeArg,
+  ];
+
+  const displayCommand = `ffmpeg -re -f lavfi -i "smptehdbars=size=1280x720:rate=30" -re -f lavfi -i "sine=frequency=440:sample_rate=48000" -af "volume=0.02" -c:v libx264 -preset ultrafast -tune zerolatency -b:v 2500k -g 60 -c:a aac -b:a 128k -flags +global_header -f tee "${displayTeeArg}"`;
   return { args, displayCommand };
 }

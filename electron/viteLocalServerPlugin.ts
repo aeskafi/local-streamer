@@ -4,15 +4,21 @@ import os from 'os';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import { FfmpegEngine } from './ffmpegEngine';
-import { LocalStateStore } from './storage';
+import { DEFAULT_ACCOUNTS, LocalStateStore } from './storage';
 import { buildFfmpegMultiStreamCommand } from './telemetryParser';
-import { LogEntry, MediaItem, ScheduleConfig, TelemetrySnapshot } from './types';
+import { LoopbackOAuthServer } from './auth/oauthServer';
+import { executePreFlightMetadataSync, searchTwitchCategoriesCatalog } from './preFlightSync';
+import {
+  BroadcastMetadata,
+  BroadcastSessionRecord,
+  LogEntry,
+  MediaItem,
+  OAuthProvider,
+  ScheduleConfig,
+  StartBroadcastPayload,
+  TelemetrySnapshot,
+} from './types';
 
-/**
- * Searches common local directories for a file matching name and byte size
- * so browser-selected files resolve to their real in-place absolute OS paths
- * without duplicating files whenever possible.
- */
 function findLocalFileByNameAndSize(fileName: string, sizeBytes: number): string | null {
   const home = os.homedir();
   const candidateDirs = [
@@ -24,7 +30,6 @@ function findLocalFileByNameAndSize(fileName: string, sizeBytes: number): string
     home,
   ];
 
-  // 1. Direct check in candidate directories
   for (const dir of candidateDirs) {
     try {
       const candidate = path.join(dir, fileName);
@@ -39,7 +44,6 @@ function findLocalFileByNameAndSize(fileName: string, sizeBytes: number): string
     }
   }
 
-  // 2. Shallow recursive search (up to depth 3) in cwd and ~/Videos, ~/Downloads
   const searchRoots = [
     process.cwd(),
     path.join(home, 'Videos'),
@@ -113,6 +117,7 @@ export function localStreamerServerPlugin(): Plugin {
     name: 'local-streamer-backend',
     configureServer(server) {
       const ffmpegEngine = new FfmpegEngine();
+      const oauthServer = new LoopbackOAuthServer();
       const userDataDir = path.join(os.homedir(), '.config', 'local-streamer');
       const stateStore = new LocalStateStore(userDataDir);
       const sseClients = new Set<any>();
@@ -136,7 +141,11 @@ export function localStreamerServerPlugin(): Plugin {
         broadcastSse('log', entry);
       });
 
-      // Background schedule timer for local server mode
+      ffmpegEngine.on('sessionCompleted', (record: BroadcastSessionRecord) => {
+        const updated = stateStore.appendSessionRecord(record);
+        broadcastSse('stateUpdated', updated);
+      });
+
       const timer = setInterval(() => {
         const current = stateStore.getState();
         const sched = current.schedule;
@@ -161,7 +170,10 @@ export function localStreamerServerPlugin(): Plugin {
             ffmpegEngine.startBroadcast({
               playlist: fresh.playlist,
               playlistMode: fresh.playlistMode,
+              bufferGuard: fresh.bufferGuard,
               destinations: fresh.destinations,
+              metadata: fresh.metadata,
+              settings: fresh.settings,
               startIndex: 0,
             });
           }
@@ -236,22 +248,18 @@ export function localStreamerServerPlugin(): Plugin {
             const sizeBytes = Number(parsedUrl.searchParams.get('size') || '0');
             const explicitPath = parsedUrl.searchParams.get('path') || '';
 
-            // 1. If explicit full path was provided and exists, probe directly without copying
             if (explicitPath && fs.existsSync(explicitPath)) {
               const item = await ffmpegEngine.probeMediaFile(explicitPath);
               return sendJson(200, item);
             }
 
-            // 2. Check if the file already exists locally by name & byte size
             const existingLocalPath = findLocalFileByNameAndSize(fileName, sizeBytes);
             if (existingLocalPath) {
-              // Drain request stream and probe the existing file in-place
               await readRawBuffer(req);
               const item = await ffmpegEngine.probeMediaFile(existingLocalPath);
               return sendJson(200, item);
             }
 
-            // 3. Otherwise store in local .media-cache directory and probe with ffprobe
             const cacheDir = path.join(process.cwd(), '.media-cache');
             fs.mkdirSync(cacheDir, { recursive: true });
             const targetPath = path.join(cacheDir, fileName);
@@ -262,7 +270,6 @@ export function localStreamerServerPlugin(): Plugin {
           }
 
           if (url === '/api/dialog/select-videos' && req.method === 'POST') {
-            // Native OS file dialog fallback for Linux (zenity / kdialog), macOS (osascript), Windows (PowerShell)
             let selectedPaths: string[] = [];
 
             if (process.platform === 'linux') {
@@ -284,19 +291,6 @@ export function localStreamerServerPlugin(): Plugin {
                   .split(/\r?\n/)
                   .map((s) => s.trim())
                   .filter(Boolean);
-              } else if (zenity.error) {
-                const kdialog = spawnSync(
-                  'kdialog',
-                  ['--multiple', '--separate-output', '--getopenfilename', process.cwd(), '*.mp4 *.mkv *.mov *.flv *.ts *.webm *.avi'],
-                  { encoding: 'utf8', timeout: 120000 }
-                );
-                if (kdialog.status === 0 && kdialog.stdout.trim()) {
-                  selectedPaths = kdialog.stdout
-                    .trim()
-                    .split(/\r?\n/)
-                    .map((s) => s.trim())
-                    .filter(Boolean);
-                }
               }
             }
 
@@ -308,13 +302,52 @@ export function localStreamerServerPlugin(): Plugin {
           }
 
           if (url === '/api/stream/start' && req.method === 'POST') {
-            const payload = await readJsonBody(req);
+            const payload = (await readJsonBody(req)) as StartBroadcastPayload;
+            const current = stateStore.getState();
+            const metadata = payload.metadata || current.metadata;
+            const settings = payload.settings || current.settings;
+            let activeDestinations = payload.destinations;
+
+            if (!payload.skipPreFlight && metadata?.enablePreFlightSync) {
+              const preFlight = await executePreFlightMetadataSync(
+                metadata,
+                activeDestinations,
+                current.accounts,
+                current.oauthCredentials
+              );
+
+              if (preFlight.updatedDestinations) {
+                activeDestinations = preFlight.updatedDestinations;
+              }
+
+              if (preFlight.requiresFallbackConfirmation) {
+                return sendJson(200, {
+                  ok: false,
+                  preFlightFailedPrompt: true,
+                  preFlightWarning:
+                    preFlight.warningMessage || 'API sync failed. Fall back to manual RTMP stream?',
+                  preFlightResult: preFlight,
+                });
+              }
+            }
+
             stateStore.updateState({
               playlist: payload.playlist,
               playlistMode: payload.playlistMode,
-              destinations: payload.destinations,
+              bufferGuard: payload.bufferGuard,
+              destinations: activeDestinations,
+              metadata,
+              settings,
             });
-            return sendJson(200, ffmpegEngine.startBroadcast(payload));
+            return sendJson(
+              200,
+              ffmpegEngine.startBroadcast({
+                ...payload,
+                destinations: activeDestinations,
+                metadata,
+                settings,
+              })
+            );
           }
 
           if (url === '/api/stream/stop' && req.method === 'POST') {
@@ -322,12 +355,21 @@ export function localStreamerServerPlugin(): Plugin {
             return sendJson(200, await ffmpegEngine.stopBroadcast(Boolean(force)));
           }
 
+          if (url === '/api/stream/brb' && req.method === 'POST') {
+            const { active } = await readJsonBody(req);
+            return sendJson(200, await ffmpegEngine.toggleBrbSlate(Boolean(active)));
+          }
+
           if (url === '/api/stream/preview' && req.method === 'POST') {
-            const { filePath, destinations } = await readJsonBody(req);
+            const { filePath, destinations, settings, bufferGuard } = await readJsonBody(req);
             const { displayCommand } = buildFfmpegMultiStreamCommand(
               filePath || '/path/to/video.mp4',
               destinations || [],
-              { maskKeys: true }
+              {
+                maskKeys: true,
+                bufferGuard: bufferGuard ?? false,
+                settings: settings || stateStore.getState().settings,
+              }
             );
             return sendJson(200, { command: displayCommand });
           }
@@ -348,6 +390,82 @@ export function localStreamerServerPlugin(): Plugin {
             };
             stateStore.updateState({ schedule: normalized });
             return sendJson(200, normalized);
+          }
+
+          // OAuth 2.0 endpoints for local server mode
+          if (url === '/api/oauth/start' && req.method === 'POST') {
+            const { provider } = (await readJsonBody(req)) as { provider: OAuthProvider };
+            const state = stateStore.getState();
+            const dest = state.destinations.find((d) => d.platform === provider);
+            const result = await oauthServer.startHandshake(
+              provider,
+              state.oauthCredentials,
+              dest?.streamKey || '',
+              (connectedAccount) => {
+                const latest = stateStore.getState();
+                const updatedAccounts = {
+                  ...latest.accounts,
+                  [provider]: connectedAccount,
+                };
+                stateStore.updateState({ accounts: updatedAccounts });
+                broadcastSse('oauthUpdated', updatedAccounts);
+              }
+            );
+            return sendJson(200, result);
+          }
+
+          if (url === '/api/oauth/disconnect' && req.method === 'POST') {
+            const { provider } = (await readJsonBody(req)) as { provider: OAuthProvider };
+            const state = stateStore.getState();
+            const updatedAccounts = {
+              ...state.accounts,
+              [provider]: { ...DEFAULT_ACCOUNTS[provider] },
+            };
+            stateStore.updateState({ accounts: updatedAccounts });
+            broadcastSse('oauthUpdated', updatedAccounts);
+            return sendJson(200, updatedAccounts);
+          }
+
+          if (url === '/api/oauth/refresh' && req.method === 'POST') {
+            const { provider } = (await readJsonBody(req)) as { provider: OAuthProvider };
+            const state = stateStore.getState();
+            const refreshed = await oauthServer.refreshAccountToken(
+              provider,
+              state.accounts[provider],
+              state.oauthCredentials
+            );
+            const updatedAccounts = {
+              ...state.accounts,
+              [provider]: refreshed,
+            };
+            stateStore.updateState({ accounts: updatedAccounts });
+            broadcastSse('oauthUpdated', updatedAccounts);
+            return sendJson(200, { ok: true, account: refreshed });
+          }
+
+          if (url === '/api/metadata/sync' && req.method === 'POST') {
+            const metadata = (await readJsonBody(req)) as BroadcastMetadata;
+            const state = stateStore.getState();
+            stateStore.updateState({ metadata });
+            const syncResult = await executePreFlightMetadataSync(
+              metadata,
+              state.destinations,
+              state.accounts,
+              state.oauthCredentials
+            );
+            return sendJson(200, syncResult);
+          }
+
+          if (url.startsWith('/api/twitch/categories') && req.method === 'GET') {
+            const parsedUrl = new URL(url, 'http://localhost');
+            const q = parsedUrl.searchParams.get('q') || '';
+            const state = stateStore.getState();
+            const results = await searchTwitchCategoriesCatalog(
+              q,
+              state.accounts.twitch,
+              state.oauthCredentials
+            );
+            return sendJson(200, results);
           }
 
           return sendJson(404, { error: 'Not found' });

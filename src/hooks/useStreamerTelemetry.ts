@@ -1,14 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BroadcastMetadata,
+  BroadcastSessionRecord,
+  ConnectedAccount,
   DestinationStatus,
+  GlobalEngineSettings,
   LogEntry,
   MediaItem,
+  MetadataPreset,
+  OAuthClientCredentials,
+  OAuthProvider,
   PersistedAppState,
   PlaylistMode,
+  PreFlightSyncResult,
   ScheduleConfig,
+  StartBroadcastResponse,
   StreamDestination,
+  StudioNavTab,
   SystemHealthInfo,
   TelemetrySnapshot,
+  TwitchCategoryOption,
 } from '../types/ipc';
 
 export type UiTheme = 'dark' | 'light';
@@ -52,6 +63,77 @@ const INITIAL_DESTINATIONS: StreamDestination[] = [
   },
 ];
 
+const INITIAL_METADATA: BroadcastMetadata = {
+  title: 'Live Broadcast — LocalStreamer Multi-Target Studio',
+  description:
+    '### Welcome to the Live Broadcast\n\nStreaming pre-recorded high-bitrate media directly from **LocalStreamer Studio** via local FFmpeg pipelines.\n\n- **Zero Cloud Relay:** 100% local hardware execution\n- **Codec:** H.264 High Profile + AAC 160kbps',
+  visibility: 'public',
+  thumbnailPath: null,
+  thumbnailDataUrl: null,
+  youtubeCategoryId: '28',
+  youtubeMadeForKids: false,
+  youtubeAutoStart: true,
+  youtubeAutoStop: true,
+  twitchCategoryId: '509670',
+  twitchCategoryName: 'Science & Technology',
+  twitchTags: ['LocalStreamer', 'FFmpeg', 'LiveCoding', '1080p60'],
+  enablePreFlightSync: true,
+};
+
+const INITIAL_ACCOUNTS: Record<OAuthProvider, ConnectedAccount> = {
+  youtube: {
+    provider: 'youtube',
+    connected: false,
+    accountId: '',
+    displayName: 'Not Connected',
+    handle: '@youtube',
+    avatarUrl: '',
+    subscriberOrFollowerCount: '0 subscribers',
+    isLive: false,
+    scopes: [],
+    connectedAt: null,
+    expiresAt: null,
+    encryptionBackend: 'safeStorage',
+  },
+  twitch: {
+    provider: 'twitch',
+    connected: false,
+    accountId: '',
+    displayName: 'Not Connected',
+    handle: 'twitch.tv/',
+    avatarUrl: '',
+    subscriberOrFollowerCount: '0 followers',
+    isLive: false,
+    scopes: [],
+    connectedAt: null,
+    expiresAt: null,
+    encryptionBackend: 'safeStorage',
+  },
+};
+
+const INITIAL_OAUTH_CREDENTIALS: OAuthClientCredentials = {
+  youtubeClientId: '',
+  youtubeClientSecret: '',
+  twitchClientId: '',
+  twitchClientSecret: '',
+  loopbackPort: 8989,
+};
+
+const INITIAL_SETTINGS: GlobalEngineSettings = {
+  hardwareAccel: 'software',
+  videoBitrateKbps: 4500,
+  audioBitrateKbps: 160,
+  x264Preset: 'veryfast',
+  keyframeIntervalSec: 2,
+  audioNormalization: 'off',
+  customFfmpegFlags: '',
+  brbSlateTitle: 'BE RIGHT BACK',
+  brbSlateSubtitle: 'STREAM INTERMISSION • STAND BY',
+  brbCustomVideoPath: null,
+  enableLivePreviewThumbnails: true,
+  previewIntervalSec: 3,
+};
+
 const INITIAL_TELEMETRY: TelemetrySnapshot = {
   state: 'idle',
   currentFileIndex: 0,
@@ -69,6 +151,10 @@ const INITIAL_TELEMETRY: TelemetrySnapshot = {
   startedAt: null,
   activeCommand: null,
   destinations: {},
+  previewFrameBase64: null,
+  audioVu: { leftDb: -60, rightDb: -60, peakDb: -60 },
+  networkHealth: { rttMs: 0, packetLossPercent: 0, jitterMs: 0, stability: 'offline' },
+  brbActive: false,
 };
 
 const INITIAL_HEALTH: SystemHealthInfo = {
@@ -111,6 +197,9 @@ export function useStreamerTelemetry() {
     return 'dark';
   });
 
+  const [activeTab, setActiveTab] = useState<StudioNavTab>('studio');
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+
   const [systemHealth, setSystemHealth] = useState<SystemHealthInfo>(INITIAL_HEALTH);
   const [playlist, setPlaylist] = useState<MediaItem[]>([]);
   const [playlistMode, setPlaylistModeState] = useState<PlaylistMode>('sequential');
@@ -122,15 +211,23 @@ export function useStreamerTelemetry() {
     remainingSec: null,
     triggered: false,
   });
+  const [metadata, setMetadataState] = useState<BroadcastMetadata>(INITIAL_METADATA);
+  const [metadataPresets, setMetadataPresetsState] = useState<MetadataPreset[]>([]);
+  const [accounts, setAccountsState] = useState<Record<OAuthProvider, ConnectedAccount>>(INITIAL_ACCOUNTS);
+  const [oauthCredentials, setOauthCredentialsState] =
+    useState<OAuthClientCredentials>(INITIAL_OAUTH_CREDENTIALS);
+  const [sessionHistory, setSessionHistoryState] = useState<BroadcastSessionRecord[]>([]);
+  const [settings, setSettingsState] = useState<GlobalEngineSettings>(INITIAL_SETTINGS);
+
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(INITIAL_TELEMETRY);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [commandPreview, setCommandPreview] = useState<string>('');
   const [lastError, setLastError] = useState<string | null>(null);
+  const [preFlightWarningPrompt, setPreFlightWarningPrompt] = useState<string | null>(null);
   const [isProbing, setIsProbing] = useState<boolean>(false);
 
   const hydratedRef = useRef(false);
 
-  // Sync theme to document root
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -145,20 +242,26 @@ export function useStreamerTelemetry() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  // Hydrate initial persisted state and subscribe to Electron IPC or Local Server SSE
+  const applyHydratedState = useCallback((state: PersistedAppState) => {
+    setPlaylist(state.playlist || []);
+    setPlaylistModeState(state.playlistMode || 'sequential');
+    if (state.bufferGuard !== undefined) setBufferGuardState(state.bufferGuard);
+    if (state.destinations && state.destinations.length > 0) setDestinations(state.destinations);
+    if (state.schedule) setSchedule(state.schedule);
+    if (state.metadata) setMetadataState(state.metadata);
+    if (state.metadataPresets) setMetadataPresetsState(state.metadataPresets);
+    if (state.accounts) setAccountsState(state.accounts);
+    if (state.oauthCredentials) setOauthCredentialsState(state.oauthCredentials);
+    if (state.sessionHistory) setSessionHistoryState(state.sessionHistory);
+    if (state.settings) setSettingsState(state.settings);
+    hydratedRef.current = true;
+  }, []);
+
   useEffect(() => {
     const api = window.streamerAPI;
     if (api) {
       api.getSystemHealth().then(setSystemHealth).catch(() => {});
-      api.getPersistedState().then((state) => {
-        setPlaylist(state.playlist || []);
-        setPlaylistModeState(state.playlistMode || 'sequential');
-        if (state.destinations && state.destinations.length > 0) {
-          setDestinations(state.destinations);
-        }
-        if (state.schedule) {
-          setSchedule(state.schedule);
-        }
+      api.getPersistedState().then(applyHydratedState).catch(() => {
         hydratedRef.current = true;
       });
 
@@ -170,6 +273,9 @@ export function useStreamerTelemetry() {
         });
       });
       const unsubScheduleTick = api.onScheduleTick((sched) => setSchedule(sched));
+      const unsubOAuth = api.onOAuthUpdated
+        ? api.onOAuthUpdated((updatedAccs) => setAccountsState(updatedAccs))
+        : () => {};
 
       const healthTimer = setInterval(() => {
         api.getSystemHealth().then(setSystemHealth).catch(() => {});
@@ -179,11 +285,12 @@ export function useStreamerTelemetry() {
         unsubTelemetry();
         unsubLog();
         unsubScheduleTick();
+        unsubOAuth();
         clearInterval(healthTimer);
       };
     }
 
-    // Local Node/Vite Server Mode (when opened in browser at http://localhost:5173)
+    // Local Node/Vite Server Mode
     fetch('/api/health')
       .then((r) => (r.ok ? r.json() : null))
       .then((h) => h && setSystemHealth(h))
@@ -192,17 +299,8 @@ export function useStreamerTelemetry() {
     fetch('/api/state')
       .then((r) => (r.ok ? r.json() : null))
       .then((state: PersistedAppState | null) => {
-        if (state) {
-          setPlaylist(state.playlist || []);
-          setPlaylistModeState(state.playlistMode || 'sequential');
-          if (state.destinations && state.destinations.length > 0) {
-            setDestinations(state.destinations);
-          }
-          if (state.schedule) {
-            setSchedule(state.schedule);
-          }
-        }
-        hydratedRef.current = true;
+        if (state) applyHydratedState(state);
+        else hydratedRef.current = true;
       })
       .catch(() => {
         hydratedRef.current = true;
@@ -234,6 +332,21 @@ export function useStreamerTelemetry() {
         // Ignore
       }
     });
+    sse.addEventListener('oauthUpdated', (e: MessageEvent) => {
+      try {
+        setAccountsState(JSON.parse(e.data));
+      } catch {
+        // Ignore
+      }
+    });
+    sse.addEventListener('stateUpdated', (e: MessageEvent) => {
+      try {
+        const updated: PersistedAppState = JSON.parse(e.data);
+        if (updated.sessionHistory) setSessionHistoryState(updated.sessionHistory);
+      } catch {
+        // Ignore
+      }
+    });
 
     const healthTimer = setInterval(() => {
       fetch('/api/health')
@@ -246,15 +359,14 @@ export function useStreamerTelemetry() {
       sse.close();
       clearInterval(healthTimer);
     };
-  }, []);
+  }, [applyHydratedState]);
 
-  // Update command preview whenever playlist or destinations change
   useEffect(() => {
     const primaryPath = playlist[0]?.path || '/path/to/video.mp4';
     const api = window.streamerAPI;
     if (api) {
       api
-        .getCommandPreview({ filePath: primaryPath, destinations })
+        .getCommandPreview({ filePath: primaryPath, destinations, settings, bufferGuard })
         .then(setCommandPreview)
         .catch(() => {
           setCommandPreview(buildLocalCommandPreview(primaryPath, destinations));
@@ -263,7 +375,7 @@ export function useStreamerTelemetry() {
       fetch('/api/stream/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filePath: primaryPath, destinations }),
+        body: JSON.stringify({ filePath: primaryPath, destinations, settings, bufferGuard }),
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((res) => {
@@ -274,28 +386,20 @@ export function useStreamerTelemetry() {
           setCommandPreview(buildLocalCommandPreview(primaryPath, destinations));
         });
     }
-  }, [playlist, destinations]);
+  }, [playlist, destinations, settings, bufferGuard]);
 
-  const persistState = useCallback(
-    (partial: {
-      playlist?: MediaItem[];
-      playlistMode?: PlaylistMode;
-      destinations?: StreamDestination[];
-      schedule?: ScheduleConfig;
-    }) => {
-      if (!hydratedRef.current) return;
-      if (window.streamerAPI) {
-        window.streamerAPI.savePersistedState(partial).catch(() => {});
-      } else {
-        fetch('/api/state', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(partial),
-        }).catch(() => {});
-      }
-    },
-    []
-  );
+  const persistState = useCallback((partial: Partial<PersistedAppState>) => {
+    if (!hydratedRef.current) return;
+    if (window.streamerAPI) {
+      window.streamerAPI.savePersistedState(partial).catch(() => {});
+    } else {
+      fetch('/api/state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(partial),
+      }).catch(() => {});
+    }
+  }, []);
 
   const addFilesViaDialog = useCallback(async () => {
     setLastError(null);
@@ -317,7 +421,6 @@ export function useStreamerTelemetry() {
       return;
     }
 
-    // Local Server Native OS Dialog
     setIsProbing(true);
     try {
       const resp = await fetch('/api/dialog/select-videos', { method: 'POST' });
@@ -354,9 +457,7 @@ export function useStreamerTelemetry() {
             const resolved = api.getFilePathForDroppedFile
               ? api.getFilePathForDroppedFile(file)
               : (file as any).path || '';
-            if (resolved) {
-              paths.push(resolved);
-            }
+            if (resolved) paths.push(resolved);
           }
 
           if (paths.length > 0) {
@@ -372,7 +473,6 @@ export function useStreamerTelemetry() {
           }
         }
 
-        // Browser / Local Server resolution & FFprobe inspection
         const addedItems: MediaItem[] = [];
         for (const file of files) {
           const explicitPath = (file as any).path || '';
@@ -488,8 +588,9 @@ export function useStreamerTelemetry() {
   const setBufferGuard = useCallback(
     (enabled: boolean) => {
       setBufferGuardState(enabled);
+      persistState({ bufferGuard: enabled });
     },
-    []
+    [persistState]
   );
 
   const updateDestination = useCallback(
@@ -551,32 +652,229 @@ export function useStreamerTelemetry() {
     }
   }, []);
 
-  const startBroadcast = useCallback(async () => {
-    setLastError(null);
-    const payload = {
-      playlist,
-      playlistMode,
-      bufferGuard,
-      destinations,
-      startIndex: 0,
-    };
+  // --- Metadata & Preset Actions ---
+  const updateMetadata = useCallback(
+    (patch: Partial<BroadcastMetadata>) => {
+      setMetadataState((prev) => {
+        const next = { ...prev, ...patch };
+        persistState({ metadata: next });
+        return next;
+      });
+    },
+    [persistState]
+  );
 
+  const saveMetadataPreset = useCallback(
+    (name: string) => {
+      const cleanName = name.trim();
+      if (!cleanName) return;
+      setMetadataPresetsState((prev) => {
+        const newPreset: MetadataPreset = {
+          id: `preset-${Date.now()}`,
+          name: cleanName,
+          createdAt: new Date().toISOString(),
+          metadata: { ...metadata },
+        };
+        const next = [newPreset, ...prev];
+        persistState({ metadataPresets: next });
+        return next;
+      });
+    },
+    [metadata, persistState]
+  );
+
+  const loadMetadataPreset = useCallback(
+    (presetId: string) => {
+      const found = metadataPresets.find((p) => p.id === presetId);
+      if (!found) return;
+      setMetadataState({ ...found.metadata });
+      persistState({ metadata: { ...found.metadata } });
+    },
+    [metadataPresets, persistState]
+  );
+
+  const deleteMetadataPreset = useCallback(
+    (presetId: string) => {
+      setMetadataPresetsState((prev) => {
+        const next = prev.filter((p) => p.id !== presetId);
+        persistState({ metadataPresets: next });
+        return next;
+      });
+    },
+    [persistState]
+  );
+
+  const selectThumbnailImage = useCallback(async () => {
     const api = window.streamerAPI;
-    if (api) {
-      const res = await api.startBroadcast(payload);
-      if (!res.ok && res.error) setLastError(res.error);
+    if (api && api.selectImageFile) {
+      const res = await api.selectImageFile();
+      if (res) {
+        updateMetadata({ thumbnailPath: res.path, thumbnailDataUrl: res.dataUrl });
+      }
+    }
+  }, [updateMetadata]);
+
+  const syncMetadataNow = useCallback(async (): Promise<PreFlightSyncResult> => {
+    const api = window.streamerAPI;
+    if (api && api.syncBroadcastMetadata) {
+      const res = await api.syncBroadcastMetadata(metadata);
+      if (res.updatedDestinations) {
+        setDestinations(res.updatedDestinations);
+      }
       return res;
     }
-
-    const resp = await fetch('/api/stream/start', {
+    const resp = await fetch('/api/metadata/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(metadata),
+    });
+    const res: PreFlightSyncResult = await resp.json();
+    if (res.updatedDestinations) {
+      setDestinations(res.updatedDestinations);
+    }
+    return res;
+  }, [metadata]);
+
+  const searchTwitchCategories = useCallback(
+    async (query: string): Promise<TwitchCategoryOption[]> => {
+      const api = window.streamerAPI;
+      if (api && api.searchTwitchCategories) {
+        return api.searchTwitchCategories(query);
+      }
+      const resp = await fetch(`/api/twitch/categories?q=${encodeURIComponent(query)}`);
+      if (resp.ok) return resp.json();
+      return [];
+    },
+    []
+  );
+
+  // --- OAuth 2.0 & Accounts Actions ---
+  const startOAuthHandshake = useCallback(async (provider: OAuthProvider) => {
+    const api = window.streamerAPI;
+    if (api && api.startOAuthFlow) {
+      return api.startOAuthFlow(provider);
+    }
+    const resp = await fetch('/api/oauth/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider }),
+    });
+    const data = await resp.json();
+    if (data?.authUrl) {
+      window.open(data.authUrl, '_blank', 'noopener,noreferrer');
+    }
+    return data;
+  }, []);
+
+  const disconnectOAuthAccount = useCallback(async (provider: OAuthProvider) => {
+    const api = window.streamerAPI;
+    if (api && api.disconnectOAuthAccount) {
+      const updated = await api.disconnectOAuthAccount(provider);
+      setAccountsState(updated);
+      return;
+    }
+    const resp = await fetch('/api/oauth/disconnect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider }),
+    });
+    if (resp.ok) {
+      setAccountsState(await resp.json());
+    }
+  }, []);
+
+  const refreshOAuthToken = useCallback(async (provider: OAuthProvider) => {
+    const api = window.streamerAPI;
+    if (api && api.refreshOAuthToken) {
+      const res = await api.refreshOAuthToken(provider);
+      if (res.account) {
+        setAccountsState((prev) => ({ ...prev, [provider]: res.account! }));
+      }
+      return res;
+    }
+    const resp = await fetch('/api/oauth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider }),
     });
     const res = await resp.json();
-    if (!res.ok && res.error) setLastError(res.error);
+    if (res.account) {
+      setAccountsState((prev) => ({ ...prev, [provider]: res.account }));
+    }
     return res;
-  }, [playlist, playlistMode, bufferGuard, destinations]);
+  }, []);
+
+  const updateOAuthCredentials = useCallback(
+    (patch: Partial<OAuthClientCredentials>) => {
+      setOauthCredentialsState((prev) => {
+        const next = { ...prev, ...patch };
+        persistState({ oauthCredentials: next });
+        return next;
+      });
+    },
+    [persistState]
+  );
+
+  // --- Global Engine Settings ---
+  const updateSettings = useCallback(
+    (patch: Partial<GlobalEngineSettings>) => {
+      setSettingsState((prev) => {
+        const next = { ...prev, ...patch };
+        persistState({ settings: next });
+        return next;
+      });
+    },
+    [persistState]
+  );
+
+  const clearSessionHistory = useCallback(() => {
+    setSessionHistoryState([]);
+    persistState({ sessionHistory: [] });
+  }, [persistState]);
+
+  // --- Broadcast Start / Stop / Emergency BRB Controls ---
+  const startBroadcast = useCallback(
+    async (skipPreFlight = false): Promise<StartBroadcastResponse> => {
+      setLastError(null);
+      setPreFlightWarningPrompt(null);
+
+      const payload = {
+        playlist,
+        playlistMode,
+        bufferGuard,
+        destinations,
+        metadata,
+        settings,
+        skipPreFlight,
+        startIndex: 0,
+      };
+
+      const api = window.streamerAPI;
+      if (api) {
+        const res = await api.startBroadcast(payload);
+        if (res.preFlightFailedPrompt && res.preFlightWarning) {
+          setPreFlightWarningPrompt(res.preFlightWarning);
+          return res;
+        }
+        if (!res.ok && res.error) setLastError(res.error);
+        return res;
+      }
+
+      const resp = await fetch('/api/stream/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const res: StartBroadcastResponse = await resp.json();
+      if (res.preFlightFailedPrompt && res.preFlightWarning) {
+        setPreFlightWarningPrompt(res.preFlightWarning);
+        return res;
+      }
+      if (!res.ok && res.error) setLastError(res.error);
+      return res;
+    },
+    [playlist, playlistMode, bufferGuard, destinations, metadata, settings]
+  );
 
   const stopBroadcast = useCallback(async (force = false) => {
     const api = window.streamerAPI;
@@ -587,6 +885,19 @@ export function useStreamerTelemetry() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ force }),
+    });
+    return resp.json();
+  }, []);
+
+  const toggleBrbSlate = useCallback(async (active: boolean) => {
+    const api = window.streamerAPI;
+    if (api && api.toggleBrbSlate) {
+      return api.toggleBrbSlate(active);
+    }
+    const resp = await fetch('/api/stream/brb', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active }),
     });
     return resp.json();
   }, []);
@@ -606,6 +917,10 @@ export function useStreamerTelemetry() {
   return {
     theme,
     toggleTheme,
+    activeTab,
+    setActiveTab,
+    isSidebarCollapsed,
+    setIsSidebarCollapsed,
     isProbing,
     systemHealth,
     playlist,
@@ -613,11 +928,19 @@ export function useStreamerTelemetry() {
     bufferGuard,
     destinations: destinationsWithLiveStatus,
     schedule,
+    metadata,
+    metadataPresets,
+    accounts,
+    oauthCredentials,
+    sessionHistory,
+    settings,
     telemetry,
     logs,
     commandPreview,
     lastError,
     setLastError,
+    preFlightWarningPrompt,
+    setPreFlightWarningPrompt,
     addFilesViaDialog,
     addDroppedFiles,
     addFileByPath,
@@ -629,8 +952,22 @@ export function useStreamerTelemetry() {
     addCustomDestination,
     removeDestination,
     configureSchedule,
+    updateMetadata,
+    saveMetadataPreset,
+    loadMetadataPreset,
+    deleteMetadataPreset,
+    selectThumbnailImage,
+    syncMetadataNow,
+    searchTwitchCategories,
+    startOAuthHandshake,
+    disconnectOAuthAccount,
+    refreshOAuthToken,
+    updateOAuthCredentials,
+    updateSettings,
+    clearSessionHistory,
     startBroadcast,
     stopBroadcast,
+    toggleBrbSlate,
     clearLogs,
   };
 }

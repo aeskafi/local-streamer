@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import path from 'path';
 import {
+  buildBrbSlateFfmpegCommand,
   buildFfmpegMultiStreamCommand,
   buildTeeMuxerArgument,
   formatMsToTimecode,
@@ -9,6 +10,9 @@ import {
   parseTimecodeToMs,
 } from '../../electron/telemetryParser';
 import { FfmpegEngine } from '../../electron/ffmpegEngine';
+import { decryptTokenPayload, encryptTokenPayload } from '../../electron/auth/oauthServer';
+import { searchTwitchCategoriesCatalog } from '../../electron/preFlightSync';
+import { DEFAULT_SETTINGS } from '../../electron/storage';
 import { StreamDestination } from '../../electron/types';
 
 describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
@@ -115,6 +119,57 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
     expect(displayCommand).toContain('tpad=start_duration=3:start_mode=clone:stop_duration=3:stop_mode=clone');
     expect(displayCommand).toContain('adelay=3000:all=1,apad=pad_dur=3');
     expect(args).toContain('libx264');
+  });
+
+  it('applies hardware acceleration (NVENC) and EBU R128 loudnorm audio filters from GlobalEngineSettings', () => {
+    const destinations: StreamDestination[] = [
+      {
+        id: 'yt',
+        platform: 'youtube',
+        name: 'YouTube Live',
+        rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+        streamKey: 'yt-secret-key-1234',
+        enabled: true,
+        status: 'idle',
+      },
+    ];
+
+    const { args, displayCommand } = buildFfmpegMultiStreamCommand('/videos/clip.mp4', destinations, {
+      maskKeys: true,
+      bufferGuard: true,
+      settings: {
+        ...DEFAULT_SETTINGS,
+        hardwareAccel: 'nvenc',
+        audioNormalization: 'ebur128',
+        videoBitrateKbps: 6000,
+      },
+    });
+    expect(args).toContain('h264_nvenc');
+    expect(displayCommand).toContain('loudnorm=I=-16:TP=-1.5:LRA=11');
+    expect(displayCommand).toContain('-b:v 6000k');
+
+    const brb = buildBrbSlateFfmpegCommand(destinations, DEFAULT_SETTINGS, true);
+    expect(brb.displayCommand).toContain('smptehdbars=size=1280x720:rate=30');
+  });
+
+  it('encrypts and decrypts OAuth 2.0 token payloads and searches Twitch categories', async () => {
+    const now = Date.now();
+    const encrypted = encryptTokenPayload({
+      accessToken: 'test_access_123',
+      refreshToken: 'test_refresh_456',
+      obtainedAt: now,
+      expiresAt: now + 3600000,
+      provider: 'youtube',
+    });
+    expect(encrypted.blob.length).toBeGreaterThan(10);
+
+    const decrypted = decryptTokenPayload(encrypted.blob);
+    expect(decrypted?.accessToken).toBe('test_access_123');
+    expect(decrypted?.refreshToken).toBe('test_refresh_456');
+
+    const categories = await searchTwitchCategoriesCatalog('Science');
+    expect(categories.length).toBeGreaterThan(0);
+    expect(categories[0].name).toContain('Science');
   });
 
   it('resolves host FFmpeg/FFprobe binaries and probes video metadata', async () => {

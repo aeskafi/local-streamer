@@ -52,6 +52,8 @@ mac:
   category: public.app-category.video
   hardenedRuntime: true
   gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
   darkModeSupport: true
   target:
     - target: dmg
