@@ -328,6 +328,19 @@ export interface ElectronBridgeAPI {
     account?: ConnectedAccount;
     error?: string;
   }>;
+  connectWithAccessToken: (payload: {
+    provider: OAuthProvider;
+    accessToken: string;
+    refreshToken?: string;
+    clientId?: string;
+  }) => Promise<{
+    ok: boolean;
+    account?: ConnectedAccount;
+    discoveredClientId?: string;
+    discoveredRtmpUrl?: string;
+    discoveredStreamKey?: string;
+    error?: string;
+  }>;
   disconnectOAuthAccount: (provider: OAuthProvider) => Promise<Record<OAuthProvider, ConnectedAccount>>;
   refreshOAuthToken: (provider: OAuthProvider) => Promise<{ ok: boolean; account?: ConnectedAccount; error?: string }>;
   // Pre-Flight & Metadata

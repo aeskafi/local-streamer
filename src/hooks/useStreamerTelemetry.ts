@@ -915,6 +915,85 @@ export function useStreamerTelemetry() {
     [pushToast]
   );
 
+  const connectWithAccessToken = useCallback(
+    async (payload: {
+      provider: OAuthProvider;
+      accessToken: string;
+      refreshToken?: string;
+      clientId?: string;
+    }) => {
+      pushToast(
+        payload.provider === 'youtube'
+          ? 'Verifying YouTube Access Token...'
+          : 'Verifying Twitch Access Token...',
+        'Querying live channel profile and stream key endpoints.',
+        'loading',
+        2500
+      );
+
+      const api = window.streamerAPI;
+      if (api && api.connectWithAccessToken) {
+        const res = await api.connectWithAccessToken(payload);
+        if (res.ok && res.account) {
+          setAccountsState((prev) => ({ ...prev, [payload.provider]: res.account! }));
+          if (res.discoveredStreamKey) {
+            setDestinations((prev) =>
+              prev.map((d) =>
+                d.platform === payload.provider
+                  ? {
+                      ...d,
+                      rtmpUrl: res.discoveredRtmpUrl || d.rtmpUrl,
+                      streamKey: res.discoveredStreamKey || d.streamKey,
+                    }
+                  : d
+              )
+            );
+          }
+          pushToast(
+            'Channel Connected & Verified',
+            `Linked ${res.account.displayName} (${res.account.handle}) • ${res.account.subscriberOrFollowerCount}`,
+            'success'
+          );
+        } else if (res.error) {
+          pushToast('Token Verification Failed', res.error, 'warning', 5500);
+        }
+        return res;
+      }
+
+      const resp = await fetch('/api/oauth/connect-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const res = await resp.json();
+      if (res.ok && res.account) {
+        setAccountsState((prev) => ({ ...prev, [payload.provider]: res.account }));
+        if (res.discoveredStreamKey) {
+          setDestinations((prev) =>
+            prev.map((d) =>
+              d.platform === payload.provider
+                ? {
+                    ...d,
+                    rtmpUrl: res.discoveredRtmpUrl || d.rtmpUrl,
+                    streamKey: res.discoveredStreamKey || d.streamKey,
+                  }
+                : d
+            )
+          );
+        }
+        pushToast(
+          'Channel Connected & Verified',
+          `Linked ${res.account.displayName} (${res.account.handle}) • ${res.account.subscriberOrFollowerCount}`,
+          'success'
+        );
+      } else if (res.error) {
+        pushToast('Token Verification Failed', res.error, 'warning', 5500);
+      }
+      return res;
+    },
+    [pushToast]
+  );
+
   const disconnectOAuthAccount = useCallback(
     async (provider: OAuthProvider) => {
       const api = window.streamerAPI;
@@ -1149,6 +1228,7 @@ export function useStreamerTelemetry() {
     syncMetadataNow,
     searchTwitchCategories,
     startOAuthHandshake,
+    connectWithAccessToken,
     disconnectOAuthAccount,
     refreshOAuthToken,
     updateOAuthCredentials,

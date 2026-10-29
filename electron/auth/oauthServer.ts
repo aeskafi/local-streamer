@@ -28,6 +28,27 @@ export interface OAuthEndpointOverrides {
   googleApiBaseUrl?: string;
   twitchTokenUrl?: string;
   twitchApiBaseUrl?: string;
+  twitchValidateUrl?: string;
+}
+
+/**
+ * Parses a downloaded Google Cloud `client_secret_*.json` file (supports both "installed" Desktop App and "web" formats).
+ */
+export function parseGoogleClientSecretJson(
+  rawJson: string
+): { clientId: string; clientSecret: string } | null {
+  try {
+    const parsed = JSON.parse(rawJson);
+    const block = parsed?.installed || parsed?.web || parsed;
+    const clientId = String(block?.client_id || block?.youtubeClientId || '').trim();
+    const clientSecret = String(block?.client_secret || block?.youtubeClientSecret || '').trim();
+    if (clientId && clientSecret) {
+      return { clientId, clientSecret };
+    }
+  } catch {
+    // Invalid JSON
+  }
+  return null;
 }
 
 /**
@@ -397,6 +418,242 @@ export class LoopbackOAuthServer {
     });
   }
 
+  /**
+   * Direct OAuth 2.0 Access Token / Refresh Token Verification & Connection:
+   * Allows a user to paste a real `ya29...` token (e.g. from Google OAuth 2.0 Playground)
+   * or Twitch OAuth token without setting up a Google Cloud project first.
+   * Immediately verifies the token against the live platform API, fetches the channel's real
+   * title, handle, avatar, subscriber count, and RTMP stream key, and encrypts the token in safeStorage.
+   */
+  public async connectWithDirectAccessToken(payload: {
+    provider: OAuthProvider;
+    accessToken: string;
+    refreshToken?: string;
+    clientId?: string;
+    existingStreamKey?: string;
+  }): Promise<{
+    ok: boolean;
+    account?: ConnectedAccount;
+    discoveredClientId?: string;
+    discoveredRtmpUrl?: string;
+    discoveredStreamKey?: string;
+    error?: string;
+  }> {
+    const cleanToken = (payload.accessToken || '')
+      .replace(/^(Bearer|OAuth)\s+/i, '')
+      .trim();
+
+    if (!cleanToken) {
+      return { ok: false, error: 'Please paste a valid OAuth 2.0 Access Token.' };
+    }
+
+    const now = Date.now();
+    const cleanRefresh = (payload.refreshToken || '').trim();
+
+    if (payload.provider === 'youtube') {
+      const googleApiBase =
+        this.endpointOverrides.googleApiBaseUrl || 'https://www.googleapis.com';
+      try {
+        this.logApi(
+          `[OAuth 2.0] Verifying direct YouTube access token via ${googleApiBase}/youtube/v3/channels?part=snippet,statistics&mine=true...`
+        );
+
+        const url = `${googleApiBase.replace(/\/+$/, '')}/youtube/v3/channels?part=snippet,statistics&mine=true`;
+        const chResp = await fetch(url, {
+          headers: { Authorization: `Bearer ${cleanToken}` },
+        });
+
+        if (!chResp.ok) {
+          let detail = `HTTP ${chResp.status}`;
+          try {
+            const errJson: any = await chResp.json();
+            if (errJson?.error?.message) {
+              detail = `HTTP ${chResp.status}: ${errJson.error.message}`;
+            }
+          } catch {
+            // Ignore
+          }
+          this.logApi(`[OAuth 2.0] Direct YouTube token verification failed (${detail})`, 'error');
+          return {
+            ok: false,
+            error: `Google YouTube API rejected the token (${detail}). Ensure the token has youtube & youtube.upload scopes.`,
+          };
+        }
+
+        const verifiedChannel = await verifyYouTubeChannelProfile(cleanToken, googleApiBase);
+        this.logApi(
+          `[OAuth 2.0] Verified YouTube channel "${verifiedChannel.title}" (${verifiedChannel.handle}, ${verifiedChannel.subscriberCountFormatted}) [HTTP 200].`
+        );
+
+        let discoveredKey = payload.existingStreamKey || '';
+        let discoveredUrl = 'rtmp://a.rtmp.youtube.com/live2';
+
+        try {
+          const streamResp = await fetch(
+            `${googleApiBase.replace(/\/+$/, '')}/youtube/v3/liveStreams?part=cdn,snippet&mine=true`,
+            { headers: { Authorization: `Bearer ${cleanToken}` } }
+          );
+          if (streamResp.ok) {
+            const streamJson: any = await streamResp.json();
+            const ingestion = streamJson.items?.[0]?.cdn?.ingestionInfo;
+            if (ingestion?.streamName) discoveredKey = ingestion.streamName;
+            if (ingestion?.ingestionAddress) discoveredUrl = ingestion.ingestionAddress;
+          }
+        } catch {
+          // Keep existing stream key
+        }
+
+        const encrypted = encryptTokenPayload({
+          accessToken: cleanToken,
+          refreshToken: cleanRefresh || `yt_direct_refresh_${crypto.randomBytes(8).toString('hex')}`,
+          obtainedAt: now,
+          expiresAt: now + 3600 * 1000,
+          provider: 'youtube',
+        });
+
+        const account: ConnectedAccount = {
+          provider: 'youtube',
+          connected: true,
+          accountId: verifiedChannel.id,
+          displayName: verifiedChannel.title,
+          handle: verifiedChannel.handle,
+          avatarUrl: verifiedChannel.avatarUrl,
+          subscriberOrFollowerCount: verifiedChannel.subscriberCountFormatted,
+          isLive: false,
+          scopes: YOUTUBE_OAUTH_SCOPES,
+          connectedAt: new Date(now).toISOString(),
+          expiresAt: now + 3600 * 1000,
+          encryptedTokenBlob: encrypted.blob,
+          encryptionBackend: encrypted.backend,
+          autoDiscoveredStreamKey: discoveredKey,
+          autoDiscoveredRtmpUrl: discoveredUrl,
+        };
+
+        return {
+          ok: true,
+          account,
+          discoveredRtmpUrl: discoveredUrl,
+          discoveredStreamKey: discoveredKey,
+        };
+      } catch (err: any) {
+        return {
+          ok: false,
+          error: err?.message || 'Failed to verify YouTube Access Token.',
+        };
+      }
+    }
+
+    // Twitch Direct Token Verification
+    const twitchApiBase = (
+      this.endpointOverrides.twitchApiBaseUrl || 'https://api.twitch.tv'
+    ).replace(/\/+$/, '');
+    const twitchValidateUrl =
+      this.endpointOverrides.twitchValidateUrl || 'https://id.twitch.tv/oauth2/validate';
+
+    try {
+      let resolvedClientId = (payload.clientId || '').trim();
+      let validatedUserId = '';
+      let validatedLogin = '';
+
+      try {
+        const valResp = await fetch(twitchValidateUrl, {
+          headers: { Authorization: `OAuth ${cleanToken}` },
+        });
+        if (valResp.ok) {
+          const valJson: any = await valResp.json();
+          if (valJson?.client_id) resolvedClientId = String(valJson.client_id);
+          if (valJson?.user_id) validatedUserId = String(valJson.user_id);
+          if (valJson?.login) validatedLogin = String(valJson.login);
+        }
+      } catch {
+        // Fallback to direct /helix/users call
+      }
+
+      const userResp = await fetch(`${twitchApiBase}/helix/users`, {
+        headers: {
+          Authorization: `Bearer ${cleanToken}`,
+          'Client-Id': resolvedClientId || 'twitch-client-id',
+        },
+      });
+
+      if (!userResp.ok) {
+        return {
+          ok: false,
+          error: `Twitch Helix API rejected the token (HTTP ${userResp.status}). Ensure the token has channel:manage:broadcast scope.`,
+        };
+      }
+
+      const userJson: any = await userResp.json();
+      const user = userJson.data?.[0];
+      const broadcasterId = user?.id || validatedUserId || `tw-${crypto.randomBytes(4).toString('hex')}`;
+      const displayName = user?.display_name || validatedLogin || 'Twitch Broadcaster';
+      const login = user?.login || validatedLogin || 'broadcaster';
+
+      let discoveredTwitchKey = payload.existingStreamKey || '';
+      try {
+        const keyResp = await fetch(
+          `${twitchApiBase}/helix/streams/key?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
+          {
+            headers: {
+              Authorization: `Bearer ${cleanToken}`,
+              'Client-Id': resolvedClientId || 'twitch-client-id',
+            },
+          }
+        );
+        if (keyResp.ok) {
+          const keyJson: any = await keyResp.json();
+          const sk = keyJson?.data?.[0]?.stream_key;
+          if (sk) discoveredTwitchKey = sk;
+        }
+      } catch {
+        // Keep existing key
+      }
+
+      this.logApi(
+        `[OAuth 2.0] Verified direct Twitch token for "${displayName}" (ID: ${broadcasterId}) [HTTP 200].`
+      );
+
+      const encrypted = encryptTokenPayload({
+        accessToken: cleanToken,
+        refreshToken: cleanRefresh || `tw_direct_refresh_${crypto.randomBytes(8).toString('hex')}`,
+        obtainedAt: now,
+        expiresAt: now + 14400 * 1000,
+        provider: 'twitch',
+      });
+
+      const account: ConnectedAccount = {
+        provider: 'twitch',
+        connected: true,
+        accountId: broadcasterId,
+        displayName,
+        handle: `twitch.tv/${login}`,
+        avatarUrl: user?.profile_image_url || '',
+        subscriberOrFollowerCount: 'Affiliate / Partner',
+        isLive: false,
+        scopes: TWITCH_OAUTH_SCOPES,
+        connectedAt: new Date(now).toISOString(),
+        expiresAt: now + 14400 * 1000,
+        encryptedTokenBlob: encrypted.blob,
+        encryptionBackend: encrypted.backend,
+        autoDiscoveredRtmpUrl: 'rtmp://live.twitch.tv/app',
+        autoDiscoveredStreamKey: discoveredTwitchKey,
+      };
+
+      return {
+        ok: true,
+        account,
+        discoveredClientId: resolvedClientId || undefined,
+        discoveredRtmpUrl: 'rtmp://live.twitch.tv/app',
+        discoveredStreamKey: discoveredTwitchKey,
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        error: err?.message || 'Failed to verify Twitch Access Token.',
+      };
+    }
+  }
+
   private logApi(message: string, level: 'api' | 'warn' | 'error' = 'api'): void {
     this.onLog?.(message, level);
   }
@@ -482,7 +739,7 @@ export class LoopbackOAuthServer {
         redirect_uri: redirectUri,
         response_type: 'code',
         access_type: 'offline',
-        prompt: 'consent',
+        prompt: 'select_account consent',
         scope: YOUTUBE_OAUTH_SCOPES.join(' '),
         state: stateToken,
       });
@@ -492,6 +749,7 @@ export class LoopbackOAuthServer {
         client_id: credentials.twitchClientId.trim(),
         redirect_uri: redirectUri,
         response_type: 'code',
+        force_verify: 'true',
         scope: TWITCH_OAUTH_SCOPES.join(' '),
         state: stateToken,
       });

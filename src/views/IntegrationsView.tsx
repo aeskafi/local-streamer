@@ -36,6 +36,7 @@ interface IntegrationsViewProps {
     authUrl?: string;
     error?: string;
   }>;
+  onOpenConnectWizard?: (provider: OAuthProvider) => void;
   onDisconnectOAuth: (provider: OAuthProvider) => Promise<void>;
   onRefreshOAuth: (provider: OAuthProvider) => Promise<any>;
   onUpdateCredentials: (patch: Partial<OAuthClientCredentials>) => void;
@@ -49,6 +50,7 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
   oauthCredentials,
   destinations,
   onStartOAuth,
+  onOpenConnectWizard,
   onDisconnectOAuth,
   onRefreshOAuth,
   onUpdateCredentials,
@@ -64,6 +66,10 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
   const [devDrawerOpen, setDevDrawerOpen] = useState(false);
 
   const handleConnect = async (provider: OAuthProvider) => {
+    if (onOpenConnectWizard) {
+      onOpenConnectWizard(provider);
+      return;
+    }
     setConnectingProvider(provider);
     setLastAuthUrl(null);
     try {
@@ -236,6 +242,16 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
           <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-zinc-800/80">
             {ytAcc?.connected ? (
               <>
+                {onOpenConnectWizard && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenConnectWizard('youtube')}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[13px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>Switch Channel</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleRefresh('youtube')}
@@ -370,6 +386,16 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
           <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-zinc-800/80">
             {twAcc?.connected ? (
               <>
+                {onOpenConnectWizard && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenConnectWizard('twitch')}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-purple-300 text-[13px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>Switch Channel</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleRefresh('twitch')}

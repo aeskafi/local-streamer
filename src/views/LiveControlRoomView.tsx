@@ -110,6 +110,7 @@ interface LiveControlRoomViewProps {
     authUrl?: string;
     error?: string;
   }>;
+  onOpenConnectWizard?: (provider: OAuthProvider) => void;
   onDisconnectOAuth: (provider: OAuthProvider) => Promise<void>;
   onRefreshOAuth: (provider: OAuthProvider) => Promise<any>;
   onUpdateCredentials: (patch: Partial<OAuthClientCredentials>) => void;
@@ -210,6 +211,7 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
   onSyncMetadataNow,
   onSearchTwitchCategories,
   onStartOAuth,
+  onOpenConnectWizard,
   onDisconnectOAuth,
   onRefreshOAuth,
   onUpdateCredentials,
@@ -1379,6 +1381,16 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                   <div className="flex items-center gap-2">
                     {accounts.youtube?.connected ? (
                       <>
+                        {onOpenConnectWizard && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenConnectWizard('youtube')}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs text-emerald-300 font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>Switch Channel</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleRefreshOAuth('youtube')}
@@ -1404,13 +1416,15 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                       <button
                         type="button"
                         disabled={connectingProvider === 'youtube'}
-                        onClick={() => handleConnectOAuth('youtube')}
-                        className="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-100 flex items-center gap-1.5 cursor-pointer"
+                        onClick={() =>
+                          onOpenConnectWizard
+                            ? onOpenConnectWizard('youtube')
+                            : handleConnectOAuth('youtube')
+                        }
+                        className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-zinc-950 flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Link2 className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>
-                          {connectingProvider === 'youtube' ? 'Connecting...' : 'Connect YouTube'}
-                        </span>
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>Connect YouTube Channel</span>
                       </button>
                     )}
                   </div>
@@ -1446,6 +1460,16 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                   <div className="flex items-center gap-2">
                     {accounts.twitch?.connected ? (
                       <>
+                        {onOpenConnectWizard && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenConnectWizard('twitch')}
+                            className="px-2.5 py-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-xs text-purple-300 font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            <span>Switch Channel</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleRefreshOAuth('twitch')}
@@ -1471,13 +1495,15 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                       <button
                         type="button"
                         disabled={connectingProvider === 'twitch'}
-                        onClick={() => handleConnectOAuth('twitch')}
-                        className="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-100 flex items-center gap-1.5 cursor-pointer"
+                        onClick={() =>
+                          onOpenConnectWizard
+                            ? onOpenConnectWizard('twitch')
+                            : handleConnectOAuth('twitch')
+                        }
+                        className="px-3.5 py-1.5 rounded-lg bg-purple-500 hover:bg-purple-400 text-xs font-bold text-zinc-950 flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Link2 className="w-3.5 h-3.5 text-purple-400" />
-                        <span>
-                          {connectingProvider === 'twitch' ? 'Connecting...' : 'Connect Twitch'}
-                        </span>
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>Connect Twitch Channel</span>
                       </button>
                     )}
                   </div>

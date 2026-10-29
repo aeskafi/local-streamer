@@ -447,6 +447,56 @@ export function localStreamerServerPlugin(): Plugin {
             return sendJson(200, result);
           }
 
+          if (url === '/api/oauth/connect-token' && req.method === 'POST') {
+            const payload = (await readJsonBody(req)) as {
+              provider: OAuthProvider;
+              accessToken: string;
+              refreshToken?: string;
+              clientId?: string;
+            };
+            const state = stateStore.getState();
+            const dest = state.destinations.find((d) => d.platform === payload.provider);
+            const result = await oauthServer.connectWithDirectAccessToken({
+              ...payload,
+              clientId:
+                payload.clientId ||
+                (payload.provider === 'twitch' ? state.oauthCredentials.twitchClientId : undefined),
+              existingStreamKey: dest?.streamKey || '',
+            });
+
+            if (result.ok && result.account) {
+              const latest = stateStore.getState();
+              const updatedAccounts = {
+                ...latest.accounts,
+                [payload.provider]: result.account,
+              };
+              const updatedDestinations = latest.destinations.map((d) => {
+                if (d.platform === payload.provider) {
+                  return {
+                    ...d,
+                    rtmpUrl: result.discoveredRtmpUrl || d.rtmpUrl,
+                    streamKey: result.discoveredStreamKey || d.streamKey,
+                  };
+                }
+                return d;
+              });
+              const updatedCredentials =
+                payload.provider === 'twitch' && result.discoveredClientId
+                  ? { ...latest.oauthCredentials, twitchClientId: result.discoveredClientId }
+                  : latest.oauthCredentials;
+
+              stateStore.updateState({
+                accounts: updatedAccounts,
+                destinations: updatedDestinations,
+                oauthCredentials: updatedCredentials,
+              });
+              broadcastSse('oauthUpdated', updatedAccounts);
+              broadcastSse('auth:state-updated', updatedAccounts);
+            }
+
+            return sendJson(200, result);
+          }
+
           if (url === '/api/oauth/disconnect' && req.method === 'POST') {
             const { provider } = (await readJsonBody(req)) as { provider: OAuthProvider };
             const state = stateStore.getState();

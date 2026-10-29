@@ -121,9 +121,9 @@ export async function executePreFlightMetadataSync(
     const ytAcc = accounts.youtube;
     const ytTitle = (metadata.title || 'Live Broadcast').slice(0, 100);
     const tokenData = ytAcc?.connected ? decryptTokenPayload(ytAcc.encryptedTokenBlob) : null;
-    const isRealGoogleApi =
-      Boolean(tokenData && !tokenData.accessToken.startsWith('youtube_access_')) &&
-      (Boolean(credentials.youtubeClientId.trim()) || Boolean(options?.googleApiBaseUrl));
+    const isRealGoogleApi = Boolean(
+      tokenData && !tokenData.accessToken.startsWith('youtube_access_')
+    );
 
     if (isRealGoogleApi && tokenData) {
       try {
@@ -198,9 +198,9 @@ export async function executePreFlightMetadataSync(
     const twAcc = accounts.twitch;
     const twTitle = (metadata.title || 'Live Broadcast').slice(0, 140);
     const tokenData = twAcc?.connected ? decryptTokenPayload(twAcc.encryptedTokenBlob) : null;
-    const isRealTwitchApi =
-      Boolean(tokenData && !tokenData.accessToken.startsWith('twitch_access_')) &&
-      (Boolean(credentials.twitchClientId.trim()) || Boolean(options?.twitchApiBaseUrl));
+    const isRealTwitchApi = Boolean(
+      tokenData && !tokenData.accessToken.startsWith('twitch_access_')
+    );
 
     if (isRealTwitchApi && tokenData) {
       try {

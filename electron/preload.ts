@@ -35,6 +35,12 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
 
   // OAuth 2.0 & Accounts
   startOAuthFlow: (provider: OAuthProvider) => ipcRenderer.invoke('oauth:start', provider),
+  connectWithAccessToken: (payload: {
+    provider: OAuthProvider;
+    accessToken: string;
+    refreshToken?: string;
+    clientId?: string;
+  }) => ipcRenderer.invoke('oauth:connectToken', payload),
   disconnectOAuthAccount: (provider: OAuthProvider) => ipcRenderer.invoke('oauth:disconnect', provider),
   refreshOAuthToken: (provider: OAuthProvider) => ipcRenderer.invoke('oauth:refresh', provider),
 

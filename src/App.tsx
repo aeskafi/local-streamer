@@ -1,14 +1,16 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { SystemHeader } from './components/SystemHeader';
 import { StudioSidebar } from './components/StudioSidebar';
 import { BottomActionBar } from './components/BottomActionBar';
 import { StudioToastContainer } from './components/StudioToast';
+import { ChannelConnectWizardModal } from './components/ChannelConnectWizardModal';
 import { LiveControlRoomView } from './views/LiveControlRoomView';
 import { BroadcastHubView } from './views/BroadcastHubView';
 import { IntegrationsView } from './views/IntegrationsView';
 import { AnalyticsView } from './views/AnalyticsView';
 import { SettingsView } from './views/SettingsView';
 import { useStreamerTelemetry } from './hooks/useStreamerTelemetry';
+import { OAuthProvider } from './types/ipc';
 
 export const App: React.FC = () => {
   const {
@@ -64,6 +66,7 @@ export const App: React.FC = () => {
     syncMetadataNow,
     searchTwitchCategories,
     startOAuthHandshake,
+    connectWithAccessToken,
     disconnectOAuthAccount,
     refreshOAuthToken,
     updateOAuthCredentials,
@@ -74,6 +77,11 @@ export const App: React.FC = () => {
     toggleBrbSlate,
     clearLogs,
   } = useStreamerTelemetry();
+
+  const [connectWizard, setConnectWizard] = useState<{
+    open: boolean;
+    provider: OAuthProvider;
+  }>({ open: false, provider: 'youtube' });
 
   return (
     <div
@@ -92,10 +100,16 @@ export const App: React.FC = () => {
         playlist={playlist}
         onStartBroadcast={startBroadcast}
         onStopBroadcast={stopBroadcast}
-        onOpenChannelSettings={() => {
-          setActiveTab('studio');
-          setControlRoomTab('stream-settings');
-        }}
+        onOpenChannelSettings={() =>
+          setConnectWizard({
+            open: true,
+            provider: accounts.youtube?.connected
+              ? 'youtube'
+              : accounts.twitch?.connected
+                ? 'twitch'
+                : 'youtube',
+          })
+        }
       />
 
       {/* Middle Studio Layout: Left Collapsible Sidebar + Active Workspace View */}
@@ -151,6 +165,7 @@ export const App: React.FC = () => {
               onSyncMetadataNow={syncMetadataNow}
               onSearchTwitchCategories={searchTwitchCategories}
               onStartOAuth={startOAuthHandshake}
+              onOpenConnectWizard={(provider) => setConnectWizard({ open: true, provider })}
               onDisconnectOAuth={disconnectOAuthAccount}
               onRefreshOAuth={refreshOAuthToken}
               onUpdateCredentials={updateOAuthCredentials}
@@ -182,6 +197,7 @@ export const App: React.FC = () => {
               oauthCredentials={oauthCredentials}
               destinations={destinations}
               onStartOAuth={startOAuthHandshake}
+              onOpenConnectWizard={(provider) => setConnectWizard({ open: true, provider })}
               onDisconnectOAuth={disconnectOAuthAccount}
               onRefreshOAuth={refreshOAuthToken}
               onUpdateCredentials={updateOAuthCredentials}
@@ -209,6 +225,18 @@ export const App: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* 3-Path Guided Channel Connection Wizard Modal */}
+      <ChannelConnectWizardModal
+        isOpen={connectWizard.open}
+        initialProvider={connectWizard.provider}
+        accounts={accounts}
+        oauthCredentials={oauthCredentials}
+        onClose={() => setConnectWizard((prev) => ({ ...prev, open: false }))}
+        onConnectWithToken={connectWithAccessToken}
+        onStartBrowserOAuth={startOAuthHandshake}
+        onUpdateCredentials={updateOAuthCredentials}
+      />
 
       {/* Studio Toast Micro-Interaction Feedback */}
       <StudioToastContainer toasts={toasts} onDismiss={dismissToast} />

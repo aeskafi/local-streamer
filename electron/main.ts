@@ -557,6 +557,61 @@ function registerIpcHandlers(): void {
     return res;
   });
 
+  ipcMain.handle(
+    'oauth:connectToken',
+    async (
+      _event,
+      payload: {
+        provider: OAuthProvider;
+        accessToken: string;
+        refreshToken?: string;
+        clientId?: string;
+      }
+    ) => {
+      const state = stateStore.getState();
+      const dest = state.destinations.find((d) => d.platform === payload.provider);
+      const res = await oauthServer.connectWithDirectAccessToken({
+        ...payload,
+        clientId:
+          payload.clientId ||
+          (payload.provider === 'twitch' ? state.oauthCredentials.twitchClientId : undefined),
+        existingStreamKey: dest?.streamKey || '',
+      });
+
+      if (res.ok && res.account) {
+        const latest = stateStore.getState();
+        const updatedAccounts = {
+          ...latest.accounts,
+          [payload.provider]: res.account,
+        };
+        const updatedDestinations = latest.destinations.map((d) => {
+          if (d.platform === payload.provider) {
+            return {
+              ...d,
+              rtmpUrl: res.discoveredRtmpUrl || d.rtmpUrl,
+              streamKey: res.discoveredStreamKey || d.streamKey,
+            };
+          }
+          return d;
+        });
+        const updatedCredentials =
+          payload.provider === 'twitch' && res.discoveredClientId
+            ? { ...latest.oauthCredentials, twitchClientId: res.discoveredClientId }
+            : latest.oauthCredentials;
+
+        stateStore.updateState({
+          accounts: updatedAccounts,
+          destinations: updatedDestinations,
+          oauthCredentials: updatedCredentials,
+        });
+        mainWindow?.webContents.send('oauth:updated', updatedAccounts);
+        mainWindow?.webContents.send('auth:state-updated', updatedAccounts);
+      }
+
+      return res;
+    }
+  );
+
   ipcMain.handle('oauth:disconnect', (_event, provider: OAuthProvider) => {
     const state = stateStore.getState();
     const updatedAccounts = {

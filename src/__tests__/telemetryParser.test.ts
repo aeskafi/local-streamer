@@ -20,6 +20,7 @@ import {
   decryptTokenPayload,
   encryptTokenPayload,
   oauthLoopbackManager,
+  parseGoogleClientSecretJson,
   TWITCH_OAUTH_SCOPES,
   YOUTUBE_OAUTH_SCOPES,
 } from '../../electron/auth/oauthServer';
@@ -604,6 +605,27 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
       expect(thumbReq).toBeDefined();
       expect(thumbReq?.contentType).toContain('multipart/related');
       expect(thumbReq?.bodyLen).toBeGreaterThan(50);
+
+      // D. Verify Direct Access Token Connect (Instant 30s Path without Google Cloud Client ID)
+      const directYt = await oauthLoopbackManager.connectWithDirectAccessToken({
+        provider: 'youtube',
+        accessToken: 'Bearer ya29.direct_playground_token',
+      });
+      expect(directYt.ok).toBe(true);
+      expect(directYt.account?.displayName).toBe('LocalStreamer Studio Official');
+      expect(directYt.discoveredStreamKey).toBe('yt-live-e2e-key-7788');
+
+      // E. Verify Google Cloud client_secret.json parser
+      const parsedJson = parseGoogleClientSecretJson(
+        JSON.stringify({
+          installed: {
+            client_id: '12345-desktop.apps.googleusercontent.com',
+            client_secret: 'GOCSPX-desktop-secret',
+          },
+        })
+      );
+      expect(parsedJson?.clientId).toBe('12345-desktop.apps.googleusercontent.com');
+      expect(parsedJson?.clientSecret).toBe('GOCSPX-desktop-secret');
     } finally {
       oauthLoopbackManager.stopServer();
       oauthLoopbackManager.setEndpointOverrides(null);

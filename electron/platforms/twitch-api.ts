@@ -58,6 +58,24 @@ export async function syncTwitchHelixChannel(
   const base = (options?.twitchApiBaseUrl || 'https://api.twitch.tv').replace(/\/+$/, '');
   const log = options?.onApiLog;
   const twTitle = (metadata.title || 'Live Broadcast').slice(0, 140);
+
+  let resolvedClientId = clientId.trim();
+  if (!resolvedClientId || resolvedClientId === 'twitch-client-id') {
+    try {
+      const valResp = await fetch('https://id.twitch.tv/oauth2/validate', {
+        headers: { Authorization: `OAuth ${accessToken}` },
+      });
+      if (valResp.ok) {
+        const valJson: any = await valResp.json();
+        if (valJson?.client_id) {
+          resolvedClientId = String(valJson.client_id);
+        }
+      }
+    } catch {
+      // Keep fallback
+    }
+  }
+
   const endpoint = `${base}/helix/channels?broadcaster_id=${encodeURIComponent(broadcasterId)}`;
 
   log?.(
@@ -68,7 +86,7 @@ export async function syncTwitchHelixChannel(
     method: 'PATCH',
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      'Client-Id': clientId,
+      'Client-Id': resolvedClientId || 'twitch-client-id',
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -93,7 +111,12 @@ export async function syncTwitchHelixChannel(
   }
 
   log?.(`[Twitch Helix API] Channel metadata updated successfully [HTTP ${patchResp.status}]`);
-  const discoveredKey = await fetchTwitchStreamKey(accessToken, clientId, broadcasterId, base);
+  const discoveredKey = await fetchTwitchStreamKey(
+    accessToken,
+    resolvedClientId || clientId,
+    broadcasterId,
+    base
+  );
 
   return {
     platform: 'twitch',
