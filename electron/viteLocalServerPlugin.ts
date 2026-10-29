@@ -133,6 +133,18 @@ export function localStreamerServerPlugin(): Plugin {
         }
       };
 
+      const emitApiLog = (message: string, level: 'api' | 'warn' | 'error' = 'api') => {
+        const entry: LogEntry = {
+          id: `api-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: new Date().toISOString().slice(11, 23),
+          level,
+          message,
+        };
+        broadcastSse('log', entry);
+      };
+
+      oauthServer.setLogCallback(emitApiLog);
+
       ffmpegEngine.on('telemetry', (snapshot: TelemetrySnapshot) => {
         broadcastSse('telemetry', snapshot);
       });
@@ -317,11 +329,20 @@ export function localStreamerServerPlugin(): Plugin {
             let activeDestinations = payload.destinations;
 
             if (!payload.skipPreFlight && metadata?.enablePreFlightSync) {
+              broadcastSse('telemetry', {
+                ...ffmpegEngine.getTelemetrySnapshot(),
+                state: 'syncing_metadata',
+              });
+              emitApiLog(
+                `[Pre-Flight] State -> SYNCING_METADATA. Pushing title, description, privacy, tags & thumbnail...`,
+                'api'
+              );
               const preFlight = await executePreFlightMetadataSync(
                 metadata,
                 activeDestinations,
                 current.accounts,
-                current.oauthCredentials
+                current.oauthCredentials,
+                { onApiLog: emitApiLog }
               );
 
               if (preFlight.updatedDestinations) {
@@ -329,6 +350,10 @@ export function localStreamerServerPlugin(): Plugin {
               }
 
               if (preFlight.requiresFallbackConfirmation) {
+                broadcastSse('telemetry', {
+                  ...ffmpegEngine.getTelemetrySnapshot(),
+                  state: 'idle',
+                });
                 return sendJson(200, {
                   ok: false,
                   preFlightFailedPrompt: true,
@@ -459,7 +484,8 @@ export function localStreamerServerPlugin(): Plugin {
               metadata,
               state.destinations,
               state.accounts,
-              state.oauthCredentials
+              state.oauthCredentials,
+              { onApiLog: emitApiLog }
             );
             return sendJson(200, syncResult);
           }

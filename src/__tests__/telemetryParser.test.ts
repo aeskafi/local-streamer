@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import http from 'http';
 import path from 'path';
 import {
   ASTATS_METADATA_FILTER,
@@ -15,10 +16,19 @@ import {
   resolveVideoEncoder,
 } from '../../electron/telemetryParser';
 import { FfmpegEngine } from '../../electron/ffmpegEngine';
-import { decryptTokenPayload, encryptTokenPayload } from '../../electron/auth/oauthServer';
-import { searchTwitchCategoriesCatalog } from '../../electron/preFlightSync';
-import { DEFAULT_SETTINGS } from '../../electron/storage';
-import { StreamDestination } from '../../electron/types';
+import {
+  decryptTokenPayload,
+  encryptTokenPayload,
+  oauthLoopbackManager,
+  TWITCH_OAUTH_SCOPES,
+  YOUTUBE_OAUTH_SCOPES,
+} from '../../electron/auth/oauthServer';
+import {
+  executePreFlightMetadataSync,
+  searchTwitchCategoriesCatalog,
+} from '../../electron/preFlightSync';
+import { DEFAULT_METADATA, DEFAULT_SETTINGS } from '../../electron/storage';
+import { ConnectedAccount, OAuthProvider, StreamDestination } from '../../electron/types';
 
 describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
   it('converts timecodes to milliseconds and back accurately', () => {
@@ -270,6 +280,335 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
       expect(item.probed).toBe(true);
       expect(item.durationSec).toBeGreaterThan(0);
       expect(item.sizeBytes).toBeGreaterThan(0);
+    }
+  });
+
+  it('executes end-to-end OAuth 2.0 loopback handshakes and syncs YouTube broadcast, 16:9 thumbnail & Twitch channel metadata', async () => {
+    const apiLogs: string[] = [];
+    const capturedRequests: Array<{ method: string; url: string; contentType?: string; bodyLen: number }> = [];
+
+    // Spin up a local mock Google OAuth + YouTube Data API v3 + Twitch Helix server
+    const mockApiServer = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        const rawBody = Buffer.concat(chunks);
+        const url = req.url || '/';
+        capturedRequests.push({
+          method: req.method || 'GET',
+          url,
+          contentType: req.headers['content-type'],
+          bodyLen: rawBody.length,
+        });
+
+        // 1. Google OAuth 2.0 Token Exchange
+        if (req.method === 'POST' && url === '/google/token') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              access_token: 'ya29.e2e_verified_youtube_token',
+              refresh_token: '1//0e2e_verified_youtube_refresh',
+              expires_in: 3600,
+              token_type: 'Bearer',
+            })
+          );
+          return;
+        }
+
+        // 2. YouTube Data API v3 Channel Verification
+        if (req.method === 'GET' && url.startsWith('/youtube/v3/channels')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              items: [
+                {
+                  id: 'UC-E2E-LOCALSTREAMER',
+                  snippet: {
+                    title: 'LocalStreamer Studio Official',
+                    customUrl: '@localstreamer',
+                    thumbnails: {
+                      default: { url: 'https://yt3.ggpht.com/localstreamer-avatar.png' },
+                    },
+                  },
+                  statistics: {
+                    subscriberCount: '128500',
+                  },
+                },
+              ],
+            })
+          );
+          return;
+        }
+
+        // 3. YouTube liveStreams.list (retrieve RTMP ingestion address & stream key)
+        if (req.method === 'GET' && url.startsWith('/youtube/v3/liveStreams')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              items: [
+                {
+                  id: 'yt-stream-id-999',
+                  cdn: {
+                    ingestionInfo: {
+                      ingestionAddress: 'rtmp://a.rtmp.youtube.com/live2',
+                      streamName: 'yt-live-e2e-key-7788',
+                    },
+                  },
+                },
+              ],
+            })
+          );
+          return;
+        }
+
+        // 4. YouTube liveBroadcasts.insert (Step A)
+        if (req.method === 'POST' && url.startsWith('/youtube/v3/liveBroadcasts?part=snippet')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              id: 'yt-broadcast-id-2026',
+              snippet: { title: 'E2E Verified Broadcast' },
+            })
+          );
+          return;
+        }
+
+        // 5. YouTube liveBroadcasts.bind (Step C)
+        if (req.method === 'POST' && url.startsWith('/youtube/v3/liveBroadcasts/bind')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              id: 'yt-broadcast-id-2026',
+              contentDetails: { boundStreamId: 'yt-stream-id-999' },
+            })
+          );
+          return;
+        }
+
+        // 6. YouTube thumbnails.set (Step B multipart upload)
+        if (req.method === 'POST' && url.startsWith('/upload/youtube/v3/thumbnails/set')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              items: [{ default: { url: 'https://i.ytimg.com/vi/yt-broadcast-id-2026/hqdefault.jpg' } }],
+            })
+          );
+          return;
+        }
+
+        // 7. Twitch OAuth 2.0 Token Exchange
+        if (req.method === 'POST' && url === '/twitch/token') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              access_token: 'tw_e2e_verified_access_token',
+              refresh_token: 'tw_e2e_verified_refresh_token',
+              expires_in: 14400,
+            })
+          );
+          return;
+        }
+
+        // 8. Twitch Helix GET /users
+        if (req.method === 'GET' && url === '/helix/users') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              data: [
+                {
+                  id: '99887766',
+                  login: 'localstreamer_tv',
+                  display_name: 'LocalStreamer_TV',
+                  profile_image_url: 'https://static-cdn.jtvnw.net/avatar.png',
+                },
+              ],
+            })
+          );
+          return;
+        }
+
+        // 9. Twitch Helix GET /streams/key
+        if (req.method === 'GET' && url.startsWith('/helix/streams/key')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              data: [{ stream_key: 'live_99887766_twitch_e2e_key' }],
+            })
+          );
+          return;
+        }
+
+        // 10. Twitch Helix PATCH /channels
+        if (req.method === 'PATCH' && url.startsWith('/helix/channels')) {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+
+        res.writeHead(404);
+        res.end('Not found');
+      });
+    });
+
+    await new Promise<void>((resolve) => mockApiServer.listen(0, '127.0.0.1', () => resolve()));
+    const addr = mockApiServer.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      oauthLoopbackManager.setLogCallback((msg: string) => apiLogs.push(msg));
+      oauthLoopbackManager.setEndpointOverrides({
+        googleTokenUrl: `${baseUrl}/google/token`,
+        googleApiBaseUrl: baseUrl,
+        twitchTokenUrl: `${baseUrl}/twitch/token`,
+        twitchApiBaseUrl: baseUrl,
+      });
+
+      const syncedAccounts: Partial<Record<OAuthProvider, ConnectedAccount>> = {};
+
+      // A. Trigger YouTube OAuth 2.0 Loopback Flow on port 8991
+      const ytStart = await oauthLoopbackManager.startOAuthFlow(
+        'youtube',
+        {
+          youtubeClientId: 'test-yt-client-id.apps.googleusercontent.com',
+          youtubeClientSecret: 'test-yt-client-secret',
+          twitchClientId: 'test-tw-client-id',
+          twitchClientSecret: 'test-tw-client-secret',
+          loopbackPort: 8991,
+        },
+        (provider: OAuthProvider, account: ConnectedAccount) => {
+          syncedAccounts[provider] = account;
+        }
+      );
+
+      expect(ytStart.ok).toBe(true);
+      expect(ytStart.authUrl).toContain('accounts.google.com');
+      for (const scope of YOUTUBE_OAUTH_SCOPES) {
+        expect(ytStart.authUrl).toContain(encodeURIComponent(scope));
+      }
+
+      // Simulate Google redirecting user back to local loopback server
+      const ytCallbackResp = await fetch('http://127.0.0.1:8991/oauth2callback?code=google_auth_code_e2e');
+      expect(ytCallbackResp.status).toBe(200);
+      expect(syncedAccounts.youtube?.connected).toBe(true);
+      expect(syncedAccounts.youtube?.displayName).toBe('LocalStreamer Studio Official');
+      expect(syncedAccounts.youtube?.handle).toBe('@localstreamer');
+      expect(syncedAccounts.youtube?.subscriberOrFollowerCount).toBe('128.5K subscribers');
+
+      // B. Trigger Twitch OAuth 2.0 Loopback Flow on port 8991
+      const twStart = await oauthLoopbackManager.startOAuthFlow(
+        'twitch',
+        {
+          youtubeClientId: 'test-yt-client-id.apps.googleusercontent.com',
+          youtubeClientSecret: 'test-yt-client-secret',
+          twitchClientId: 'test-tw-client-id',
+          twitchClientSecret: 'test-tw-client-secret',
+          loopbackPort: 8991,
+        },
+        (provider: OAuthProvider, account: ConnectedAccount) => {
+          syncedAccounts[provider] = account;
+        }
+      );
+
+      expect(twStart.ok).toBe(true);
+      for (const scope of TWITCH_OAUTH_SCOPES) {
+        expect(twStart.authUrl).toContain(encodeURIComponent(scope));
+      }
+
+      const twCallbackResp = await fetch('http://127.0.0.1:8991/twitch/callback?code=twitch_auth_code_e2e');
+      expect(twCallbackResp.status).toBe(200);
+      expect(syncedAccounts.twitch?.connected).toBe(true);
+      expect(syncedAccounts.twitch?.displayName).toBe('LocalStreamer_TV');
+
+      // C. Execute Pre-Flight Metadata + 16:9 Thumbnail Sync against Mock API Server
+      const samplePngBase64 =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+      const destinations: StreamDestination[] = [
+        {
+          id: 'dest-youtube',
+          platform: 'youtube',
+          name: 'YouTube Live',
+          rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+          streamKey: '',
+          enabled: true,
+          status: 'idle',
+        },
+        {
+          id: 'dest-twitch',
+          platform: 'twitch',
+          name: 'Twitch',
+          rtmpUrl: 'rtmp://live.twitch.tv/app',
+          streamKey: '',
+          enabled: true,
+          status: 'idle',
+        },
+      ];
+
+      const preFlight = await executePreFlightMetadataSync(
+        {
+          ...DEFAULT_METADATA,
+          title: 'E2E Verified Broadcast — YouTube Studio Control Room',
+          description: 'Full E2E test of broadcast insert, 16:9 thumbnail upload & stream key bind.',
+          visibility: 'public',
+          youtubeCategoryId: '28',
+          youtubeLatencyPreference: 'low',
+          thumbnailDataUrl: samplePngBase64,
+          twitchCategoryId: '509670',
+          twitchTags: ['LocalStreamer', 'FFmpeg', 'E2E'],
+        },
+        destinations,
+        {
+          youtube: syncedAccounts.youtube!,
+          twitch: syncedAccounts.twitch!,
+        },
+        {
+          youtubeClientId: 'test-yt-client-id.apps.googleusercontent.com',
+          youtubeClientSecret: 'test-yt-client-secret',
+          twitchClientId: 'test-tw-client-id',
+          twitchClientSecret: 'test-tw-client-secret',
+          loopbackPort: 8991,
+        },
+        {
+          googleApiBaseUrl: baseUrl,
+          twitchApiBaseUrl: baseUrl,
+          onApiLog: (msg: string) => apiLogs.push(msg),
+        }
+      );
+
+      expect(preFlight.ok).toBe(true);
+      expect(preFlight.platformResults.length).toBe(2);
+
+      const ytRes = preFlight.platformResults.find((r) => r.platform === 'youtube');
+      const twRes = preFlight.platformResults.find((r) => r.platform === 'twitch');
+
+      expect(ytRes?.ok).toBe(true);
+      expect(ytRes?.broadcastId).toBe('yt-broadcast-id-2026');
+      expect(ytRes?.boundStreamId).toBe('yt-stream-id-999');
+      expect(ytRes?.thumbnailUploaded).toBe(true);
+      expect(ytRes?.discoveredStreamKey).toBe('yt-live-e2e-key-7788');
+
+      expect(twRes?.ok).toBe(true);
+      expect(twRes?.httpStatus).toBe(204);
+      expect(twRes?.discoveredStreamKey).toBe('live_99887766_twitch_e2e_key');
+
+      // Verify auto-bound RTMP stream keys in updatedDestinations
+      const updatedYt = preFlight.updatedDestinations?.find((d) => d.platform === 'youtube');
+      const updatedTw = preFlight.updatedDestinations?.find((d) => d.platform === 'twitch');
+      expect(updatedYt?.streamKey).toBe('yt-live-e2e-key-7788');
+      expect(updatedTw?.streamKey).toBe('live_99887766_twitch_e2e_key');
+
+      // Verify multipart thumbnail upload request was sent
+      const thumbReq = capturedRequests.find((r) =>
+        r.url.startsWith('/upload/youtube/v3/thumbnails/set')
+      );
+      expect(thumbReq).toBeDefined();
+      expect(thumbReq?.contentType).toContain('multipart/related');
+      expect(thumbReq?.bodyLen).toBeGreaterThan(50);
+    } finally {
+      oauthLoopbackManager.stopServer();
+      oauthLoopbackManager.setEndpointOverrides(null);
+      oauthLoopbackManager.setLogCallback(null);
+      await new Promise<void>((resolve) => mockApiServer.close(() => resolve()));
     }
   });
 });

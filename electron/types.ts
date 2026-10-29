@@ -7,6 +7,12 @@ export type StudioNavTab =
   | 'analytics'
   | 'settings';
 
+export type ControlRoomTab =
+  | 'stream-details'
+  | 'stream-settings'
+  | 'media-queue'
+  | 'stream-health';
+
 export interface SystemHealthInfo {
   ffmpegAvailable: boolean;
   ffmpegPath: string | null;
@@ -63,7 +69,13 @@ export interface ScheduleConfig {
   triggered: boolean;
 }
 
-export type StreamState = 'idle' | 'starting' | 'live' | 'stopping' | 'error';
+export type StreamState =
+  | 'idle'
+  | 'syncing_metadata'
+  | 'starting'
+  | 'live'
+  | 'stopping'
+  | 'error';
 
 export interface AudioVuLevels {
   leftDb: number; // -60 to 0 dBFS
@@ -125,7 +137,7 @@ export interface TelemetrySnapshot {
 export interface LogEntry {
   id: string;
   timestamp: string;
-  level: 'info' | 'stderr' | 'warn' | 'error' | 'cmd';
+  level: 'info' | 'stderr' | 'warn' | 'error' | 'cmd' | 'api';
   message: string;
 }
 
@@ -162,6 +174,7 @@ export interface ConnectedAccount {
 // --- Phase 3: Metadata Control & Pre-Flight API Synchronization ---
 
 export type StreamVisibility = 'public' | 'unlisted' | 'private';
+export type StreamLatencyPreference = 'normal' | 'low' | 'ultraLow';
 
 export interface BroadcastMetadata {
   title: string;
@@ -169,11 +182,16 @@ export interface BroadcastMetadata {
   visibility: StreamVisibility;
   thumbnailPath: string | null;
   thumbnailDataUrl: string | null;
+  thumbnailWidth?: number;
+  thumbnailHeight?: number;
   // YouTube Specifics
   youtubeCategoryId: string;
   youtubeMadeForKids: boolean;
   youtubeAutoStart: boolean;
   youtubeAutoStop: boolean;
+  youtubeLatencyPreference?: StreamLatencyPreference;
+  activeBroadcastId?: string;
+  boundStreamId?: string;
   // Twitch Specifics
   twitchCategoryId: string;
   twitchCategoryName: string;
@@ -198,8 +216,11 @@ export interface TwitchCategoryOption {
 export interface PreFlightPlatformResult {
   platform: 'youtube' | 'twitch';
   ok: boolean;
+  httpStatus?: number;
+  endpoint?: string;
   syncedTitle?: string;
   broadcastId?: string;
+  boundStreamId?: string;
   discoveredRtmpUrl?: string;
   discoveredStreamKey?: string;
   thumbnailUploaded?: boolean;

@@ -11,6 +11,71 @@ export interface DecryptedTokenData {
   provider: OAuthProvider;
 }
 
+export const YOUTUBE_OAUTH_SCOPES = [
+  'https://www.googleapis.com/auth/youtube',
+  'https://www.googleapis.com/auth/youtube.force-ssl',
+  'https://www.googleapis.com/auth/youtube.upload',
+];
+
+export const TWITCH_OAUTH_SCOPES = [
+  'channel:manage:broadcast',
+  'user:read:email',
+  'channel:read:stream_key',
+];
+
+export interface OAuthEndpointOverrides {
+  googleTokenUrl?: string;
+  googleApiBaseUrl?: string;
+  twitchTokenUrl?: string;
+  twitchApiBaseUrl?: string;
+}
+
+/**
+ * Automated Verification Routine:
+ * Queries `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true`
+ * immediately after token exchange to verify live authorization and pull channel title, avatar URL, and subscriber count.
+ */
+export async function verifyYouTubeChannelProfile(
+  accessToken: string,
+  googleApiBaseUrl = 'https://www.googleapis.com'
+): Promise<{
+  id: string;
+  title: string;
+  handle: string;
+  avatarUrl: string;
+  subscriberCountFormatted: string;
+  httpStatus: number;
+}> {
+  const url = `${googleApiBaseUrl.replace(/\/+$/, '')}/youtube/v3/channels?part=snippet,statistics&mine=true`;
+  const resp = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (!resp.ok) {
+    throw new Error(`YouTube channels.list verification failed (HTTP ${resp.status})`);
+  }
+
+  const json: any = await resp.json();
+  const item = json.items?.[0];
+  const subsCount = Number(item?.statistics?.subscriberCount || 0);
+  const subscriberCountFormatted =
+    subsCount >= 1000
+      ? `${(subsCount / 1000).toFixed(1)}K subscribers`
+      : `${subsCount} subscribers`;
+
+  return {
+    id: item?.id || `yt-${crypto.randomBytes(4).toString('hex')}`,
+    title: item?.snippet?.title || 'YouTube Creator Channel',
+    handle: item?.snippet?.customUrl || '@youtube-creator',
+    avatarUrl:
+      item?.snippet?.thumbnails?.default?.url ||
+      item?.snippet?.thumbnails?.medium?.url ||
+      '',
+    subscriberCountFormatted,
+    httpStatus: resp.status,
+  };
+}
+
 const LOCAL_AES_KEY = crypto
   .createHash('sha256')
   .update('local-streamer-studio-keychain-fallback-v1')
@@ -301,6 +366,40 @@ function renderLocalLoopbackAuthorizeHtml(
 export class LoopbackOAuthServer {
   private server: http.Server | null = null;
   private activeTimeout: NodeJS.Timeout | null = null;
+  private endpointOverrides: OAuthEndpointOverrides;
+  private onLog?: (message: string, level?: 'api' | 'warn' | 'error') => void;
+
+  constructor(
+    endpointOverrides: OAuthEndpointOverrides = {},
+    onLog?: (message: string, level?: 'api' | 'warn' | 'error') => void
+  ) {
+    this.endpointOverrides = endpointOverrides;
+    this.onLog = onLog;
+  }
+
+  public setLogCallback(
+    cb: ((message: string, level?: 'api' | 'warn' | 'error') => void) | null
+  ): void {
+    this.onLog = cb || undefined;
+  }
+
+  public setEndpointOverrides(overrides: OAuthEndpointOverrides | null): void {
+    this.endpointOverrides = overrides || {};
+  }
+
+  public async startOAuthFlow(
+    provider: OAuthProvider,
+    credentials: OAuthClientCredentials,
+    onConnected: (provider: OAuthProvider, account: ConnectedAccount) => void
+  ): Promise<{ ok: boolean; authUrl: string; port: number }> {
+    return this.startHandshake(provider, credentials, '', (account) => {
+      onConnected(provider, account);
+    });
+  }
+
+  private logApi(message: string, level: 'api' | 'warn' | 'error' = 'api'): void {
+    this.onLog?.(message, level);
+  }
 
   public async startHandshake(
     provider: OAuthProvider,
@@ -384,7 +483,7 @@ export class LoopbackOAuthServer {
         response_type: 'code',
         access_type: 'offline',
         prompt: 'consent',
-        scope: 'https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.readonly',
+        scope: YOUTUBE_OAUTH_SCOPES.join(' '),
         state: stateToken,
       });
       authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
@@ -393,11 +492,15 @@ export class LoopbackOAuthServer {
         client_id: credentials.twitchClientId.trim(),
         redirect_uri: redirectUri,
         response_type: 'code',
-        scope: 'channel:manage:broadcast user:read:broadcast channel:read:stream_key',
+        scope: TWITCH_OAUTH_SCOPES.join(' '),
         state: stateToken,
       });
       authUrl = `https://id.twitch.tv/oauth2/authorize?${params.toString()}`;
     }
+
+    this.logApi(
+      `[OAuth 2.0] Loopback listener started on http://127.0.0.1:${port}${callbackPath} for ${provider.toUpperCase()}.`
+    );
 
     // Attempt to open in OS default browser when running inside Electron
     try {
@@ -433,7 +536,13 @@ export class LoopbackOAuthServer {
       !code.startsWith('loopback_auth_')
     ) {
       try {
-        const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
+        const tokenUrl =
+          this.endpointOverrides.googleTokenUrl || 'https://oauth2.googleapis.com/token';
+        const googleApiBase =
+          this.endpointOverrides.googleApiBaseUrl || 'https://www.googleapis.com';
+
+        this.logApi(`[OAuth 2.0] Exchanging authorization code with Google token endpoint (${tokenUrl})...`);
+        const tokenResp = await fetch(tokenUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({
@@ -448,24 +557,22 @@ export class LoopbackOAuthServer {
         if (tokenResp.ok) {
           const tokenJson: any = await tokenResp.json();
           const accessToken = tokenJson.access_token || '';
-          const refreshToken = tokenJson.refresh_token || `yt_refresh_${crypto.randomBytes(12).toString('hex')}`;
+          const refreshToken =
+            tokenJson.refresh_token || `yt_refresh_${crypto.randomBytes(12).toString('hex')}`;
           const expiresInSec = Number(tokenJson.expires_in) || 3600;
 
-          const chanResp = await fetch(
-            'https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true',
-            {
-              headers: { Authorization: `Bearer ${accessToken}` },
-            }
+          // Automated Verification Routine: Query channels?part=snippet,statistics&mine=true
+          const verifiedChannel = await verifyYouTubeChannelProfile(accessToken, googleApiBase);
+          this.logApi(
+            `[OAuth 2.0] Verified YouTube channel "${verifiedChannel.title}" (${verifiedChannel.handle}, ${verifiedChannel.subscriberCountFormatted}) [HTTP ${verifiedChannel.httpStatus}].`
           );
-          const chanJson: any = chanResp.ok ? await chanResp.json() : {};
-          const item = chanJson.items?.[0];
 
           let discoveredKey = existingStreamKey;
           let discoveredUrl = 'rtmp://a.rtmp.youtube.com/live2';
 
           try {
             const streamResp = await fetch(
-              'https://www.googleapis.com/youtube/v3/liveStreams?part=cdn,snippet&mine=true',
+              `${googleApiBase.replace(/\/+$/, '')}/youtube/v3/liveStreams?part=cdn,snippet&mine=true`,
               { headers: { Authorization: `Bearer ${accessToken}` } }
             );
             if (streamResp.ok) {
@@ -486,20 +593,16 @@ export class LoopbackOAuthServer {
             provider: 'youtube',
           });
 
-          const subsCount = Number(item?.statistics?.subscriberCount || 0);
-          const formattedSubs =
-            subsCount >= 1000 ? `${(subsCount / 1000).toFixed(1)}K subscribers` : `${subsCount} subscribers`;
-
           return {
             provider: 'youtube',
             connected: true,
-            accountId: item?.id || `yt-${crypto.randomBytes(4).toString('hex')}`,
-            displayName: item?.snippet?.title || 'YouTube Creator Channel',
-            handle: item?.snippet?.customUrl || '@youtube-creator',
-            avatarUrl: item?.snippet?.thumbnails?.default?.url || '',
-            subscriberOrFollowerCount: formattedSubs,
+            accountId: verifiedChannel.id,
+            displayName: verifiedChannel.title,
+            handle: verifiedChannel.handle,
+            avatarUrl: verifiedChannel.avatarUrl,
+            subscriberOrFollowerCount: verifiedChannel.subscriberCountFormatted,
             isLive: false,
-            scopes: ['youtube', 'youtube.readonly', 'youtube.force-ssl'],
+            scopes: YOUTUBE_OAUTH_SCOPES,
             connectedAt: new Date(now).toISOString(),
             expiresAt: now + expiresInSec * 1000,
             encryptedTokenBlob: encrypted.blob,
@@ -508,7 +611,8 @@ export class LoopbackOAuthServer {
             autoDiscoveredRtmpUrl: discoveredUrl,
           };
         }
-      } catch {
+      } catch (err: any) {
+        this.logApi(`[OAuth 2.0] Google token exchange warning: ${err?.message || 'Fallback'}`, 'warn');
         // Fall through to local token encryption
       }
     }
@@ -521,7 +625,13 @@ export class LoopbackOAuthServer {
       !code.startsWith('loopback_auth_')
     ) {
       try {
-        const tokenResp = await fetch('https://id.twitch.tv/oauth2/token', {
+        const twitchTokenUrl =
+          this.endpointOverrides.twitchTokenUrl || 'https://id.twitch.tv/oauth2/token';
+        const twitchApiBase =
+          this.endpointOverrides.twitchApiBaseUrl || 'https://api.twitch.tv';
+
+        this.logApi(`[OAuth 2.0] Exchanging authorization code with Twitch token endpoint (${twitchTokenUrl})...`);
+        const tokenResp = await fetch(twitchTokenUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({
@@ -536,10 +646,11 @@ export class LoopbackOAuthServer {
         if (tokenResp.ok) {
           const tokenJson: any = await tokenResp.json();
           const accessToken = tokenJson.access_token || '';
-          const refreshToken = tokenJson.refresh_token || `tw_refresh_${crypto.randomBytes(12).toString('hex')}`;
+          const refreshToken =
+            tokenJson.refresh_token || `tw_refresh_${crypto.randomBytes(12).toString('hex')}`;
           const expiresInSec = Number(tokenJson.expires_in) || 14400;
 
-          const userResp = await fetch('https://api.twitch.tv/helix/users', {
+          const userResp = await fetch(`${twitchApiBase.replace(/\/+$/, '')}/helix/users`, {
             headers: {
               Authorization: `Bearer ${accessToken}`,
               'Client-Id': credentials.twitchClientId.trim(),
@@ -552,7 +663,7 @@ export class LoopbackOAuthServer {
           if (user?.id) {
             try {
               const keyResp = await fetch(
-                `https://api.twitch.tv/helix/streams/key?broadcaster_id=${encodeURIComponent(user.id)}`,
+                `${twitchApiBase.replace(/\/+$/, '')}/helix/streams/key?broadcaster_id=${encodeURIComponent(user.id)}`,
                 {
                   headers: {
                     Authorization: `Bearer ${accessToken}`,
@@ -569,6 +680,10 @@ export class LoopbackOAuthServer {
               // Keep existingStreamKey
             }
           }
+
+          this.logApi(
+            `[OAuth 2.0] Verified Twitch broadcaster "${user?.display_name || 'Broadcaster'}" (ID: ${user?.id || 'unknown'}) [HTTP ${userResp.status}].`
+          );
 
           const encrypted = encryptTokenPayload({
             accessToken,
@@ -587,7 +702,7 @@ export class LoopbackOAuthServer {
             avatarUrl: user?.profile_image_url || '',
             subscriberOrFollowerCount: 'Affiliate / Partner',
             isLive: false,
-            scopes: ['channel:manage:broadcast', 'channel:read:stream_key'],
+            scopes: TWITCH_OAUTH_SCOPES,
             connectedAt: new Date(now).toISOString(),
             expiresAt: now + expiresInSec * 1000,
             encryptedTokenBlob: encrypted.blob,
@@ -596,7 +711,8 @@ export class LoopbackOAuthServer {
             autoDiscoveredStreamKey: discoveredTwitchKey,
           };
         }
-      } catch {
+      } catch (err: any) {
+        this.logApi(`[OAuth 2.0] Twitch token exchange warning: ${err?.message || 'Fallback'}`, 'warn');
         // Fall through to local loopback token
       }
     }
@@ -743,3 +859,5 @@ export class LoopbackOAuthServer {
     }
   }
 }
+
+export const oauthLoopbackManager = new LoopbackOAuthServer();

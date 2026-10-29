@@ -1,11 +1,9 @@
 import React from 'react';
 import { SystemHeader } from './components/SystemHeader';
 import { StudioSidebar } from './components/StudioSidebar';
-import { PlaylistManager } from './components/PlaylistManager';
-import { DestinationMatrix } from './components/DestinationMatrix';
-import { LiveConsoleMonitor } from './components/LiveConsoleMonitor';
 import { BottomActionBar } from './components/BottomActionBar';
 import { StudioToastContainer } from './components/StudioToast';
+import { LiveControlRoomView } from './views/LiveControlRoomView';
 import { BroadcastHubView } from './views/BroadcastHubView';
 import { IntegrationsView } from './views/IntegrationsView';
 import { AnalyticsView } from './views/AnalyticsView';
@@ -18,6 +16,8 @@ export const App: React.FC = () => {
     toggleTheme,
     activeTab,
     setActiveTab,
+    controlRoomTab,
+    setControlRoomTab,
     isSidebarCollapsed,
     setIsSidebarCollapsed,
     isProbing,
@@ -42,6 +42,7 @@ export const App: React.FC = () => {
     setLastError,
     preFlightWarningPrompt,
     setPreFlightWarningPrompt,
+    preFlightResult,
     toasts,
     dismissToast,
     addFilesViaDialog,
@@ -77,9 +78,9 @@ export const App: React.FC = () => {
   return (
     <div
       data-theme={theme}
-      className="h-screen w-screen flex flex-col bg-[#090b10] text-slate-100 overflow-hidden transition-colors"
+      className="h-screen w-screen flex flex-col bg-[#090b10] text-zinc-100 overflow-hidden transition-colors"
     >
-      {/* Top System Telemetry, Binary Status & Dark/Light Theme Header */}
+      {/* Top YouTube Studio Live Control Room Header & Persistent Global Action Bar */}
       <SystemHeader
         theme={theme}
         onToggleTheme={toggleTheme}
@@ -87,6 +88,14 @@ export const App: React.FC = () => {
         destinations={destinations}
         telemetry={telemetry}
         schedule={schedule}
+        accounts={accounts}
+        playlist={playlist}
+        onStartBroadcast={startBroadcast}
+        onStopBroadcast={stopBroadcast}
+        onOpenChannelSettings={() => {
+          setActiveTab('studio');
+          setControlRoomTab('stream-settings');
+        }}
       />
 
       {/* Middle Studio Layout: Left Collapsible Sidebar + Active Workspace View */}
@@ -103,50 +112,51 @@ export const App: React.FC = () => {
 
         <div className="flex-1 overflow-hidden min-h-0">
           {activeTab === 'studio' && (
-            <main className="h-full grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 overflow-hidden min-h-0">
-              {/* Left Column: Playlist Queue Builder + Multi-Platform Destinations & Scheduler */}
-              <div className="lg:col-span-5 flex flex-col gap-4 overflow-y-auto pr-1 min-h-0">
-                <PlaylistManager
-                  playlist={playlist}
-                  playlistMode={playlistMode}
-                  bufferGuard={bufferGuard}
-                  telemetry={telemetry}
-                  isProbing={isProbing}
-                  onAddViaDialog={addFilesViaDialog}
-                  onDropFiles={addDroppedFiles}
-                  onAddByPath={addFileByPath}
-                  onReorder={reorderPlaylist}
-                  onRemove={removePlaylistItem}
-                  onChangeMode={setPlaylistMode}
-                  onToggleBufferGuard={setBufferGuard}
-                />
-
-                <DestinationMatrix
-                  destinations={destinations}
-                  commandPreview={commandPreview}
-                  schedule={schedule}
-                  onUpdateDestination={updateDestination}
-                  onAddCustom={addCustomDestination}
-                  onRemoveCustom={removeDestination}
-                  onConfigureSchedule={configureSchedule}
-                />
-              </div>
-
-              {/* Right Column: Upgraded Live Output Console, Preview Canvas, VU Meters & Telemetry HUD */}
-              <div className="lg:col-span-7 flex flex-col overflow-hidden min-h-0">
-                <LiveConsoleMonitor
-                  telemetry={telemetry}
-                  previewFrame={previewFrame}
-                  audioLevels={audioLevels}
-                  destinations={destinations}
-                  logs={logs}
-                  brbSlateTitle={settings.brbSlateTitle}
-                  brbSlateSubtitle={settings.brbSlateSubtitle}
-                  onToggleBrbSlate={toggleBrbSlate}
-                  onClearLogs={clearLogs}
-                />
-              </div>
-            </main>
+            <LiveControlRoomView
+              controlRoomTab={controlRoomTab}
+              onSelectControlRoomTab={setControlRoomTab}
+              playlist={playlist}
+              playlistMode={playlistMode}
+              bufferGuard={bufferGuard}
+              isProbing={isProbing}
+              destinations={destinations}
+              schedule={schedule}
+              metadata={metadata}
+              presets={metadataPresets}
+              accounts={accounts}
+              oauthCredentials={oauthCredentials}
+              telemetry={telemetry}
+              previewFrame={previewFrame}
+              audioLevels={audioLevels}
+              logs={logs}
+              commandPreview={commandPreview}
+              brbSlateTitle={settings.brbSlateTitle}
+              brbSlateSubtitle={settings.brbSlateSubtitle}
+              onAddViaDialog={addFilesViaDialog}
+              onDropFiles={addDroppedFiles}
+              onAddByPath={addFileByPath}
+              onReorder={reorderPlaylist}
+              onRemove={removePlaylistItem}
+              onChangeMode={setPlaylistMode}
+              onToggleBufferGuard={setBufferGuard}
+              onUpdateDestination={updateDestination}
+              onAddCustomDestination={addCustomDestination}
+              onRemoveDestination={removeDestination}
+              onConfigureSchedule={configureSchedule}
+              onUpdateMetadata={updateMetadata}
+              onSavePreset={saveMetadataPreset}
+              onLoadPreset={loadMetadataPreset}
+              onDeletePreset={deleteMetadataPreset}
+              onSelectThumbnail={selectThumbnailImage}
+              onSyncMetadataNow={syncMetadataNow}
+              onSearchTwitchCategories={searchTwitchCategories}
+              onStartOAuth={startOAuthHandshake}
+              onDisconnectOAuth={disconnectOAuthAccount}
+              onRefreshOAuth={refreshOAuthToken}
+              onUpdateCredentials={updateOAuthCredentials}
+              onToggleBrbSlate={toggleBrbSlate}
+              onClearLogs={clearLogs}
+            />
           )}
 
           {activeTab === 'broadcast-hub' && (
@@ -211,6 +221,7 @@ export const App: React.FC = () => {
         telemetry={telemetry}
         lastError={lastError}
         preFlightWarningPrompt={preFlightWarningPrompt}
+        preFlightResult={preFlightResult}
         onDismissError={() => setLastError(null)}
         onDismissPreFlightPrompt={() => setPreFlightWarningPrompt(null)}
         onStartBroadcast={startBroadcast}

@@ -62,6 +62,7 @@ export const DEFAULT_METADATA: BroadcastMetadata = {
   youtubeMadeForKids: false,
   youtubeAutoStart: true,
   youtubeAutoStop: true,
+  youtubeLatencyPreference: 'normal',
   twitchCategoryId: '509670',
   twitchCategoryName: 'Science & Technology',
   twitchTags: ['LocalStreamer', 'FFmpeg', 'LiveCoding', '1080p60'],

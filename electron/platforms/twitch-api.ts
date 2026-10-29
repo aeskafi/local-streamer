@@ -1,17 +1,23 @@
 import { BroadcastMetadata, PreFlightPlatformResult } from '../types';
 
+export interface TwitchBroadcastSyncResult extends PreFlightPlatformResult {
+  httpStatus?: number;
+}
+
 /**
  * Fetches the broadcaster's active Twitch RTMP stream key via `GET /helix/streams/key`
  */
 export async function fetchTwitchStreamKey(
   accessToken: string,
   clientId: string,
-  broadcasterId: string
+  broadcasterId: string,
+  twitchApiBaseUrl = 'https://api.twitch.tv'
 ): Promise<string | null> {
   if (!broadcasterId) return null;
   try {
+    const base = twitchApiBaseUrl.replace(/\/+$/, '');
     const resp = await fetch(
-      `https://api.twitch.tv/helix/streams/key?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
+      `${base}/helix/streams/key?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
       {
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -34,8 +40,8 @@ export async function fetchTwitchStreamKey(
 
 /**
  * Synchronizes channel metadata with Twitch Helix API:
- * 1. `PATCH https://api.twitch.tv/helix/channels?broadcaster_id=...` (`title`, `game_id`, `tags`)
- * 2. `GET https://api.twitch.tv/helix/streams/key?broadcaster_id=...` (Fetch active stream key)
+ * 1. `PATCH https://api.twitch.tv/helix/channels?broadcaster_id={id}` (`title`, `game_id`, `tags`)
+ * 2. `GET https://api.twitch.tv/helix/streams/key?broadcaster_id={id}` (Fetch active stream key)
  */
 export async function syncTwitchHelixChannel(
   accessToken: string,
@@ -43,36 +49,57 @@ export async function syncTwitchHelixChannel(
   broadcasterId: string,
   metadata: BroadcastMetadata,
   fallbackRtmpUrl: string,
-  fallbackStreamKey: string
-): Promise<PreFlightPlatformResult> {
+  fallbackStreamKey: string,
+  options?: {
+    twitchApiBaseUrl?: string;
+    onApiLog?: (message: string, level?: 'api' | 'warn' | 'error') => void;
+  }
+): Promise<TwitchBroadcastSyncResult> {
+  const base = (options?.twitchApiBaseUrl || 'https://api.twitch.tv').replace(/\/+$/, '');
+  const log = options?.onApiLog;
   const twTitle = (metadata.title || 'Live Broadcast').slice(0, 140);
+  const endpoint = `${base}/helix/channels?broadcaster_id=${encodeURIComponent(broadcasterId)}`;
 
-  const patchResp = await fetch(
-    `https://api.twitch.tv/helix/channels?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
-    {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Client-Id': clientId,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        title: twTitle,
-        game_id: metadata.twitchCategoryId || '509670',
-        tags: (metadata.twitchTags || []).slice(0, 10),
-      }),
-    }
+  log?.(
+    `[Twitch Helix API] PATCH ${endpoint} (title="${twTitle}", game_id="${metadata.twitchCategoryId || '509670'}")`
   );
 
+  const patchResp = await fetch(endpoint, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Client-Id': clientId,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      title: twTitle,
+      game_id: metadata.twitchCategoryId || '509670',
+      tags: (metadata.twitchTags || []).slice(0, 10),
+    }),
+  });
+
   if (!patchResp.ok && patchResp.status !== 204) {
-    throw new Error(`Twitch Helix PATCH /channels failed (HTTP ${patchResp.status})`);
+    let errDetail = `HTTP ${patchResp.status}`;
+    try {
+      const errJson: any = await patchResp.json();
+      if (errJson?.message) errDetail = `HTTP ${patchResp.status}: ${errJson.message}`;
+    } catch {
+      // Keep status
+    }
+    log?.(`[Twitch Helix API] PATCH /helix/channels failed (${errDetail})`, 'error');
+    const error: any = new Error(`Twitch Helix PATCH /channels failed (${errDetail})`);
+    error.httpStatus = patchResp.status;
+    throw error;
   }
 
-  const discoveredKey = await fetchTwitchStreamKey(accessToken, clientId, broadcasterId);
+  log?.(`[Twitch Helix API] Channel metadata updated successfully [HTTP ${patchResp.status}]`);
+  const discoveredKey = await fetchTwitchStreamKey(accessToken, clientId, broadcasterId, base);
 
   return {
     platform: 'twitch',
     ok: true,
+    httpStatus: patchResp.status,
+    endpoint: 'PATCH /helix/channels',
     syncedTitle: twTitle,
     discoveredRtmpUrl: fallbackRtmpUrl || 'rtmp://live.twitch.tv/app',
     discoveredStreamKey: discoveredKey || fallbackStreamKey,

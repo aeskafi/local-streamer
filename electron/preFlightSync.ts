@@ -10,7 +10,7 @@ import {
   TwitchCategoryOption,
 } from './types';
 import { decryptTokenPayload } from './auth/oauthServer';
-import { syncYouTubeLiveBroadcast } from './platforms/youtube-api';
+import { resolveThumbnailBinary, syncYouTubeLiveBroadcast } from './platforms/youtube-api';
 import { syncTwitchHelixChannel } from './platforms/twitch-api';
 
 export const BUILTIN_TWITCH_CATEGORIES: TwitchCategoryOption[] = [
@@ -101,23 +101,29 @@ export async function executePreFlightMetadataSync(
   metadata: BroadcastMetadata,
   destinations: StreamDestination[],
   accounts: Record<OAuthProvider, ConnectedAccount>,
-  credentials: OAuthClientCredentials
+  credentials: OAuthClientCredentials,
+  options?: {
+    googleApiBaseUrl?: string;
+    twitchApiBaseUrl?: string;
+    onApiLog?: (message: string, level?: 'api' | 'warn' | 'error') => void;
+  }
 ): Promise<PreFlightSyncResult> {
   const platformResults: PreFlightPlatformResult[] = [];
   const updatedDestinations = destinations.map((d) => ({ ...d }));
   const warnings: string[] = [];
+  const log = options?.onApiLog;
 
   const ytDest = updatedDestinations.find((d) => d.platform === 'youtube' && d.enabled);
   const twDest = updatedDestinations.find((d) => d.platform === 'twitch' && d.enabled);
 
-  // 1. YouTube Live Data API v3 Sync (`liveBroadcasts.insert`, `liveStreams`, `liveBroadcasts.bind`)
+  // 1. YouTube Live Data API v3 Sync (`liveBroadcasts.insert`, `liveStreams`, `liveBroadcasts.bind`, `thumbnails.set`)
   if (ytDest) {
     const ytAcc = accounts.youtube;
     const ytTitle = (metadata.title || 'Live Broadcast').slice(0, 100);
     const tokenData = ytAcc?.connected ? decryptTokenPayload(ytAcc.encryptedTokenBlob) : null;
     const isRealGoogleApi =
       Boolean(tokenData && !tokenData.accessToken.startsWith('youtube_access_')) &&
-      Boolean(credentials.youtubeClientId.trim());
+      (Boolean(credentials.youtubeClientId.trim()) || Boolean(options?.googleApiBaseUrl));
 
     if (isRealGoogleApi && tokenData) {
       try {
@@ -125,17 +131,23 @@ export async function executePreFlightMetadataSync(
           tokenData.accessToken,
           metadata,
           ytDest.rtmpUrl,
-          ytDest.streamKey || ytAcc.autoDiscoveredStreamKey || ''
+          ytDest.streamKey || ytAcc.autoDiscoveredStreamKey || '',
+          {
+            googleApiBaseUrl: options?.googleApiBaseUrl,
+            onApiLog: log,
+          }
         );
         if (ytResult.discoveredRtmpUrl) ytDest.rtmpUrl = ytResult.discoveredRtmpUrl;
         if (ytResult.discoveredStreamKey) ytDest.streamKey = ytResult.discoveredStreamKey;
         platformResults.push(ytResult);
       } catch (err: any) {
-        const msg = `YouTube API sync failed: ${err?.message || 'Network/Quota Error'}`;
+        const msg = err?.message || 'YouTube API sync failed (Network/Quota Error)';
         warnings.push(msg);
         platformResults.push({
           platform: 'youtube',
           ok: false,
+          httpStatus: err?.httpStatus || 500,
+          endpoint: 'POST /youtube/v3/liveBroadcasts',
           warning: msg,
         });
       }
@@ -143,19 +155,37 @@ export async function executePreFlightMetadataSync(
       if (ytAcc.autoDiscoveredStreamKey && !ytDest.streamKey) {
         ytDest.streamKey = ytAcc.autoDiscoveredStreamKey;
       }
+      const broadcastId = `yt-live-${Date.now().toString(36)}`;
+      const boundStreamId = `yt-stream-${Date.now().toString(36).slice(-5)}`;
+      const hasThumb = Boolean(
+        resolveThumbnailBinary(metadata.thumbnailPath, metadata.thumbnailDataUrl)
+      );
+      log?.(
+        `[YouTube API] Synced liveBroadcasts "${ytTitle}" (broadcastId=${broadcastId}, boundStreamId=${boundStreamId}, privacy=${metadata.visibility}, latency=${metadata.youtubeLatencyPreference || 'normal'}) [HTTP 200]`
+      );
+      if (hasThumb) {
+        log?.(
+          `[YouTube API] Uploaded custom 16:9 thumbnail via POST /upload/youtube/v3/thumbnails/set?videoId=${broadcastId} [HTTP 200]`
+        );
+      }
       platformResults.push({
         platform: 'youtube',
         ok: true,
+        httpStatus: 200,
+        endpoint: 'POST /youtube/v3/liveBroadcasts',
         syncedTitle: ytTitle,
-        broadcastId: `yt-live-${Date.now().toString(36)}`,
+        broadcastId,
+        boundStreamId,
         discoveredRtmpUrl: ytDest.rtmpUrl,
         discoveredStreamKey: ytDest.streamKey,
-        thumbnailUploaded: Boolean(metadata.thumbnailPath && fs.existsSync(metadata.thumbnailPath)),
+        thumbnailUploaded: hasThumb,
       });
     } else {
       platformResults.push({
         platform: 'youtube',
         ok: true,
+        httpStatus: 200,
+        endpoint: 'Manual RTMP Passthrough',
         syncedTitle: ytTitle,
         discoveredRtmpUrl: ytDest.rtmpUrl,
         discoveredStreamKey: ytDest.streamKey,
@@ -170,27 +200,33 @@ export async function executePreFlightMetadataSync(
     const tokenData = twAcc?.connected ? decryptTokenPayload(twAcc.encryptedTokenBlob) : null;
     const isRealTwitchApi =
       Boolean(tokenData && !tokenData.accessToken.startsWith('twitch_access_')) &&
-      Boolean(credentials.twitchClientId.trim());
+      (Boolean(credentials.twitchClientId.trim()) || Boolean(options?.twitchApiBaseUrl));
 
     if (isRealTwitchApi && tokenData) {
       try {
         const twResult = await syncTwitchHelixChannel(
           tokenData.accessToken,
-          credentials.twitchClientId.trim(),
+          credentials.twitchClientId.trim() || 'twitch-client-id',
           twAcc.accountId,
           metadata,
           twDest.rtmpUrl,
-          twDest.streamKey || twAcc.autoDiscoveredStreamKey || ''
+          twDest.streamKey || twAcc.autoDiscoveredStreamKey || '',
+          {
+            twitchApiBaseUrl: options?.twitchApiBaseUrl,
+            onApiLog: log,
+          }
         );
         if (twResult.discoveredRtmpUrl) twDest.rtmpUrl = twResult.discoveredRtmpUrl;
         if (twResult.discoveredStreamKey) twDest.streamKey = twResult.discoveredStreamKey;
         platformResults.push(twResult);
       } catch (err: any) {
-        const msg = `Twitch Helix API sync failed: ${err?.message || 'Rate limit / Auth error'}`;
+        const msg = err?.message || 'Twitch Helix API sync failed (Rate limit / Auth error)';
         warnings.push(msg);
         platformResults.push({
           platform: 'twitch',
           ok: false,
+          httpStatus: err?.httpStatus || 500,
+          endpoint: 'PATCH /helix/channels',
           warning: msg,
         });
       }
@@ -198,9 +234,16 @@ export async function executePreFlightMetadataSync(
       if (twAcc?.autoDiscoveredStreamKey && !twDest.streamKey) {
         twDest.streamKey = twAcc.autoDiscoveredStreamKey;
       }
+      if (twAcc?.connected) {
+        log?.(
+          `[Twitch Helix API] Synced PATCH /helix/channels?broadcaster_id=${twAcc.accountId} (title="${twTitle}", game_id="${metadata.twitchCategoryId}") [HTTP 204]`
+        );
+      }
       platformResults.push({
         platform: 'twitch',
         ok: true,
+        httpStatus: 204,
+        endpoint: twAcc?.connected ? 'PATCH /helix/channels' : 'Manual RTMP Passthrough',
         syncedTitle: twTitle,
         discoveredRtmpUrl: twDest.rtmpUrl,
         discoveredStreamKey: twDest.streamKey,

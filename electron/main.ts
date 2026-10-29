@@ -337,6 +337,20 @@ function startBackgroundScheduler(): void {
 }
 
 function registerIpcHandlers(): void {
+  const emitApiLog = (message: string, level: 'api' | 'warn' | 'error' = 'api') => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const entry: LogEntry = {
+        id: `api-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString().slice(11, 23),
+        level,
+        message,
+      };
+      mainWindow.webContents.send('stream:log', entry);
+    }
+  };
+
+  oauthServer.setLogCallback(emitApiLog);
+
   ipcMain.handle('system:health', () => {
     return ffmpegEngine.getSystemHealth();
   });
@@ -386,6 +400,17 @@ function registerIpcHandlers(): void {
 
       // Atomic Pre-Flight Pipeline Hook
       if (!payload.skipPreFlight && metadata?.enablePreFlightSync) {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('stream:telemetry', {
+            ...ffmpegEngine.getTelemetrySnapshot(),
+            state: 'syncing_metadata',
+          });
+        }
+        emitApiLog(
+          `[Pre-Flight] State -> SYNCING_METADATA. Pushing title, description, privacy, tags & thumbnail...`,
+          'api'
+        );
+
         // 1. Renew OAuth tokens if needed before broadcast
         const accounts = { ...current.accounts };
         for (const prov of ['youtube', 'twitch'] as OAuthProvider[]) {
@@ -403,7 +428,8 @@ function registerIpcHandlers(): void {
           metadata,
           activeDestinations,
           accounts,
-          current.oauthCredentials
+          current.oauthCredentials,
+          { onApiLog: emitApiLog }
         );
 
         if (preFlight.updatedDestinations) {
@@ -418,6 +444,12 @@ function registerIpcHandlers(): void {
         });
 
         if (preFlight.requiresFallbackConfirmation) {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('stream:telemetry', {
+              ...ffmpegEngine.getTelemetrySnapshot(),
+              state: 'idle',
+            });
+          }
           return {
             ok: false,
             preFlightFailedPrompt: true,
@@ -563,7 +595,8 @@ function registerIpcHandlers(): void {
       metadata,
       state.destinations,
       state.accounts,
-      state.oauthCredentials
+      state.oauthCredentials,
+      { onApiLog: emitApiLog }
     );
   });
 

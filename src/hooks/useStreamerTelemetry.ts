@@ -5,6 +5,7 @@ import {
   BroadcastMetadata,
   BroadcastSessionRecord,
   ConnectedAccount,
+  ControlRoomTab,
   DestinationStatus,
   GlobalEngineSettings,
   LogEntry,
@@ -77,6 +78,7 @@ const INITIAL_METADATA: BroadcastMetadata = {
   youtubeMadeForKids: false,
   youtubeAutoStart: true,
   youtubeAutoStop: true,
+  youtubeLatencyPreference: 'normal',
   twitchCategoryId: '509670',
   twitchCategoryName: 'Science & Technology',
   twitchTags: ['LocalStreamer', 'FFmpeg', 'LiveCoding', '1080p60'],
@@ -201,6 +203,7 @@ export function useStreamerTelemetry() {
   });
 
   const [activeTab, setActiveTab] = useState<StudioNavTab>('studio');
+  const [controlRoomTab, setControlRoomTab] = useState<ControlRoomTab>('stream-details');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
 
   const [systemHealth, setSystemHealth] = useState<SystemHealthInfo>(INITIAL_HEALTH);
@@ -229,6 +232,7 @@ export function useStreamerTelemetry() {
   const [commandPreview, setCommandPreview] = useState<string>('');
   const [lastError, setLastError] = useState<string | null>(null);
   const [preFlightWarningPrompt, setPreFlightWarningPrompt] = useState<string | null>(null);
+  const [preFlightResult, setPreFlightResult] = useState<PreFlightSyncResult | null>(null);
   const [isProbing, setIsProbing] = useState<boolean>(false);
   const [toasts, setToasts] = useState<StudioToastItem[]>([]);
 
@@ -813,7 +817,19 @@ export function useStreamerTelemetry() {
     if (api && api.selectImageFile) {
       const res = await api.selectImageFile();
       if (res) {
-        updateMetadata({ thumbnailPath: res.path, thumbnailDataUrl: res.dataUrl });
+        const img = new Image();
+        img.onload = () => {
+          updateMetadata({
+            thumbnailPath: res.path,
+            thumbnailDataUrl: res.dataUrl,
+            thumbnailWidth: img.naturalWidth,
+            thumbnailHeight: img.naturalHeight,
+          });
+        };
+        img.onerror = () => {
+          updateMetadata({ thumbnailPath: res.path, thumbnailDataUrl: res.dataUrl });
+        };
+        img.src = res.dataUrl;
       }
     }
   }, [updateMetadata]);
@@ -988,6 +1004,7 @@ export function useStreamerTelemetry() {
     async (skipPreFlight = false): Promise<StartBroadcastResponse> => {
       setLastError(null);
       setPreFlightWarningPrompt(null);
+      setPreFlightResult(null);
 
       const payload = {
         playlist,
@@ -1003,6 +1020,12 @@ export function useStreamerTelemetry() {
       const api = window.streamerAPI;
       if (api) {
         const res = await api.startBroadcast(payload);
+        if (res.preFlightResult) {
+          setPreFlightResult(res.preFlightResult);
+          if (res.preFlightResult.updatedDestinations) {
+            setDestinations(res.preFlightResult.updatedDestinations);
+          }
+        }
         if (res.preFlightFailedPrompt && res.preFlightWarning) {
           setPreFlightWarningPrompt(res.preFlightWarning);
           return res;
@@ -1017,6 +1040,12 @@ export function useStreamerTelemetry() {
         body: JSON.stringify(payload),
       });
       const res: StartBroadcastResponse = await resp.json();
+      if (res.preFlightResult) {
+        setPreFlightResult(res.preFlightResult);
+        if (res.preFlightResult.updatedDestinations) {
+          setDestinations(res.preFlightResult.updatedDestinations);
+        }
+      }
       if (res.preFlightFailedPrompt && res.preFlightWarning) {
         setPreFlightWarningPrompt(res.preFlightWarning);
         return res;
@@ -1070,6 +1099,8 @@ export function useStreamerTelemetry() {
     toggleTheme,
     activeTab,
     setActiveTab,
+    controlRoomTab,
+    setControlRoomTab,
     isSidebarCollapsed,
     setIsSidebarCollapsed,
     isProbing,
@@ -1094,6 +1125,8 @@ export function useStreamerTelemetry() {
     setLastError,
     preFlightWarningPrompt,
     setPreFlightWarningPrompt,
+    preFlightResult,
+    setPreFlightResult,
     toasts,
     pushToast,
     dismissToast,
