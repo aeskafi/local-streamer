@@ -13,8 +13,9 @@ import path from 'path';
 import { FfmpegEngine } from './ffmpegEngine';
 import { DEFAULT_ACCOUNTS, LocalStateStore } from './storage';
 import { buildFfmpegMultiStreamCommand } from './telemetryParser';
-import { LoopbackOAuthServer } from './auth/oauthServer';
+import { LoopbackOAuthServer, decryptTokenPayload } from './auth/oauthServer';
 import { executePreFlightMetadataSync, searchTwitchCategoriesCatalog } from './preFlightSync';
+import { reapplyYouTubeThumbnailWhenLive } from './platforms/youtube-api';
 import {
   BroadcastMetadata,
   BroadcastSessionRecord,
@@ -397,6 +398,7 @@ function registerIpcHandlers(): void {
       const metadata = payload.metadata || current.metadata;
       const settings = payload.settings || current.settings;
       let activeDestinations = payload.destinations;
+      let ytThumbBroadcastId = '';
 
       // Atomic Pre-Flight Pipeline Hook
       if (!payload.skipPreFlight && metadata?.enablePreFlightSync) {
@@ -436,6 +438,11 @@ function registerIpcHandlers(): void {
           activeDestinations = preFlight.updatedDestinations;
         }
 
+        const ytPre = preFlight.platformResults.find((r) => r.platform === 'youtube');
+        if (ytPre?.ok && ytPre.broadcastId && ytPre.endpoint !== 'Manual RTMP Passthrough') {
+          ytThumbBroadcastId = ytPre.broadcastId;
+        }
+
         stateStore.updateState({
           accounts,
           destinations: activeDestinations,
@@ -469,12 +476,30 @@ function registerIpcHandlers(): void {
         settings,
       });
 
-      return ffmpegEngine.startBroadcast({
+      const startRes = await ffmpegEngine.startBroadcast({
         ...payload,
         destinations: activeDestinations,
         metadata,
         settings,
       });
+
+      // YouTube may reset a stream-key broadcast's thumbnail when it transitions to `live`,
+      // so re-apply the custom thumbnail once the broadcast is actually live.
+      if (startRes?.ok && ytThumbBroadcastId && (metadata.thumbnailDataUrl || metadata.thumbnailPath)) {
+        const ytAcc = stateStore.getState().accounts.youtube;
+        const token = ytAcc?.connected ? decryptTokenPayload(ytAcc.encryptedTokenBlob) : null;
+        if (token?.accessToken && !token.accessToken.startsWith('youtube_access_')) {
+          void reapplyYouTubeThumbnailWhenLive(token.accessToken, ytThumbBroadcastId, metadata, {
+            onApiLog: emitApiLog,
+            isCancelled: () => {
+              const s = ffmpegEngine.getTelemetrySnapshot().state;
+              return s === 'idle' || s === 'error';
+            },
+          }).catch(() => {});
+        }
+      }
+
+      return startRes;
     }
   );
 

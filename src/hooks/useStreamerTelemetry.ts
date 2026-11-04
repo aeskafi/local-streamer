@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudioToastItem } from '../components/StudioToast';
+import { normalizeThumbnailDataUrl } from '../lib/thumbnail';
 import {
   AudioLevelsPayload,
   BroadcastMetadata,
@@ -795,8 +796,21 @@ export function useStreamerTelemetry() {
     (presetId: string) => {
       const found = metadataPresets.find((p) => p.id === presetId);
       if (!found) return;
-      setMetadataState({ ...found.metadata });
-      persistState({ metadata: { ...found.metadata } });
+      setMetadataState((prev) => {
+        // Presets without their own thumbnail keep the currently selected custom thumbnail
+        const presetHasThumb = Boolean(found.metadata.thumbnailDataUrl || found.metadata.thumbnailPath);
+        const next: BroadcastMetadata = presetHasThumb
+          ? { ...found.metadata }
+          : {
+              ...found.metadata,
+              thumbnailPath: prev.thumbnailPath,
+              thumbnailDataUrl: prev.thumbnailDataUrl,
+              thumbnailWidth: prev.thumbnailWidth,
+              thumbnailHeight: prev.thumbnailHeight,
+            };
+        persistState({ metadata: next });
+        return next;
+      });
     },
     [metadataPresets, persistState]
   );
@@ -817,22 +831,24 @@ export function useStreamerTelemetry() {
     if (api && api.selectImageFile) {
       const res = await api.selectImageFile();
       if (res) {
-        const img = new Image();
-        img.onload = () => {
+        try {
+          const norm = await normalizeThumbnailDataUrl(res.dataUrl);
           updateMetadata({
             thumbnailPath: res.path,
-            thumbnailDataUrl: res.dataUrl,
-            thumbnailWidth: img.naturalWidth,
-            thumbnailHeight: img.naturalHeight,
+            thumbnailDataUrl: norm.dataUrl,
+            thumbnailWidth: norm.width,
+            thumbnailHeight: norm.height,
           });
-        };
-        img.onerror = () => {
-          updateMetadata({ thumbnailPath: res.path, thumbnailDataUrl: res.dataUrl });
-        };
-        img.src = res.dataUrl;
+        } catch {
+          pushToast(
+            'Thumbnail Not Supported',
+            'This image could not be decoded. Please choose a JPG or PNG file.',
+            'warning'
+          );
+        }
       }
     }
-  }, [updateMetadata]);
+  }, [updateMetadata, pushToast]);
 
   const syncMetadataNow = useCallback(async (): Promise<PreFlightSyncResult> => {
     pushToast(
@@ -1104,6 +1120,10 @@ export function useStreamerTelemetry() {
           if (res.preFlightResult.updatedDestinations) {
             setDestinations(res.preFlightResult.updatedDestinations);
           }
+          const thumbWarn = res.preFlightResult.platformResults.find((r) => r.thumbnailWarning);
+          if (thumbWarn?.thumbnailWarning) {
+            pushToast('Custom Thumbnail Not Applied', thumbWarn.thumbnailWarning, 'warning', 9000);
+          }
         }
         if (res.preFlightFailedPrompt && res.preFlightWarning) {
           setPreFlightWarningPrompt(res.preFlightWarning);
@@ -1132,7 +1152,7 @@ export function useStreamerTelemetry() {
       if (!res.ok && res.error) setLastError(res.error);
       return res;
     },
-    [playlist, playlistMode, bufferGuard, destinations, metadata, settings]
+    [playlist, playlistMode, bufferGuard, destinations, metadata, settings, pushToast]
   );
 
   const stopBroadcast = useCallback(async (force = false) => {

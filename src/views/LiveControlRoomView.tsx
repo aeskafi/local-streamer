@@ -65,6 +65,7 @@ import {
 } from '../types/ipc';
 import { LivePreviewCanvas } from '../components/hud/LivePreviewCanvas';
 import { AudioVUMeter } from '../components/hud/AudioVUMeter';
+import { normalizeThumbnailDataUrl } from '../lib/thumbnail';
 import { PlaylistManager } from '../components/PlaylistManager';
 
 interface LiveControlRoomViewProps {
@@ -270,24 +271,19 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
 
   const handleLoadImageFile = (file: File) => {
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       const dataUrl = String(reader.result || '');
-      const img = new Image();
-      img.onload = () => {
+      try {
+        const norm = await normalizeThumbnailDataUrl(dataUrl);
         onUpdateMetadata({
           thumbnailPath: (file as any).path || file.name,
-          thumbnailDataUrl: dataUrl,
-          thumbnailWidth: img.naturalWidth,
-          thumbnailHeight: img.naturalHeight,
+          thumbnailDataUrl: norm.dataUrl,
+          thumbnailWidth: norm.width,
+          thumbnailHeight: norm.height,
         });
-      };
-      img.onerror = () => {
-        onUpdateMetadata({
-          thumbnailPath: (file as any).path || file.name,
-          thumbnailDataUrl: dataUrl,
-        });
-      };
-      img.src = dataUrl;
+      } catch {
+        // Undecodable image: ignore selection
+      }
     };
     reader.readAsDataURL(file);
   };
@@ -1191,6 +1187,16 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                                 : pr.warning}
                             </span>
                           </div>
+                          {pr.ok && pr.thumbnailWarning && (
+                            <div className="text-amber-300 font-sans text-[11px] leading-snug">
+                              Thumbnail: {pr.thumbnailWarning}
+                            </div>
+                          )}
+                          {pr.ok && pr.thumbnailUploaded && (
+                            <div className="text-emerald-400/80 font-sans text-[11px]">
+                              Custom thumbnail uploaded to YouTube.
+                            </div>
+                          )}
                           {!pr.ok && (pr.platform === 'youtube' || pr.platform === 'twitch') && (
                             <button
                               type="button"

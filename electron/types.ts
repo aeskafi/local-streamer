@@ -224,6 +224,8 @@ export interface PreFlightPlatformResult {
   discoveredRtmpUrl?: string;
   discoveredStreamKey?: string;
   thumbnailUploaded?: boolean;
+  /** Human-readable reason when a custom thumbnail was selected but YouTube rejected it. */
+  thumbnailWarning?: string;
   warning?: string;
 }
 

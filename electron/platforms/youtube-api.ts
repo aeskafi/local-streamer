@@ -19,6 +19,24 @@ function maskKey(key: string): string {
   return `${clean.slice(0, 4)}••••${clean.slice(-4)}`;
 }
 
+/** YouTube Data API v3 `thumbnails.set` maximum file size. */
+export const YOUTUBE_THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
+
+/** Turns raw `thumbnails.set` failures into actionable guidance for the user. */
+export function describeThumbnailError(httpStatus: number, errorDetail?: string): string {
+  const detail = errorDetail || `HTTP ${httpStatus}`;
+  if (httpStatus === 403 && /permission|custom video thumbnails|forbidden/i.test(detail)) {
+    return `YouTube refused the custom thumbnail (${detail}). Custom thumbnails require a verified channel: verify your phone number at https://www.youtube.com/verify, then sync again.`;
+  }
+  if (httpStatus === 413 || /too ?big|too large|mediaBodyTooBig/i.test(detail)) {
+    return `Thumbnail is larger than YouTube's 2 MB limit (${detail}). Re-select the image so LocalStreamer can compress it.`;
+  }
+  if (httpStatus === 401) {
+    return `YouTube access token expired (${detail}). Reconnect your channel and sync again.`;
+  }
+  return `Custom thumbnail upload failed (${detail}).`;
+}
+
 /**
  * Extracts raw binary image buffer and MIME type (`image/jpeg` or `image/png`)
  * from either a local filesystem path (`thumbnailPath`) or a base64 Data URL (`thumbnailDataUrl`).
@@ -27,24 +45,31 @@ export function resolveThumbnailBinary(
   thumbnailPath: string | null,
   thumbnailDataUrl: string | null
 ): { buffer: Buffer; mimeType: 'image/jpeg' | 'image/png' } | null {
-  if (thumbnailPath && fs.existsSync(thumbnailPath)) {
-    try {
-      const buffer = fs.readFileSync(thumbnailPath);
-      const mimeType = thumbnailPath.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-      return { buffer, mimeType };
-    } catch {
-      // Fall through to dataUrl
-    }
-  }
-
+  // Prefer the in-app Data URL: the renderer normalizes it to a YouTube-compliant
+  // 1280x720 JPEG (< 2 MB), whereas the original file on disk may be oversized or WebP.
   if (thumbnailDataUrl && thumbnailDataUrl.startsWith('data:image/')) {
     const match = thumbnailDataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
     if (match) {
       const rawMime = match[1].toLowerCase();
-      const mimeType = rawMime.includes('png') ? 'image/png' : 'image/jpeg';
-      const buffer = Buffer.from(match[2], 'base64');
-      if (buffer.length > 0) {
+      if (rawMime.includes('png') || rawMime.includes('jpeg') || rawMime.includes('jpg')) {
+        const mimeType = rawMime.includes('png') ? 'image/png' : 'image/jpeg';
+        const buffer = Buffer.from(match[2], 'base64');
+        if (buffer.length > 0) {
+          return { buffer, mimeType };
+        }
+      }
+    }
+  }
+
+  if (thumbnailPath && fs.existsSync(thumbnailPath)) {
+    const lower = thumbnailPath.toLowerCase();
+    if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+      try {
+        const buffer = fs.readFileSync(thumbnailPath);
+        const mimeType = lower.endsWith('.png') ? 'image/png' : 'image/jpeg';
         return { buffer, mimeType };
+      } catch {
+        // Ignore
       }
     }
   }
@@ -545,8 +570,17 @@ export async function syncYouTubeLiveBroadcast(
 
   // Step 4: Upload Custom 16:9 Thumbnail to the target broadcast(s)
   let thumbnailUploaded = false;
+  let thumbnailWarning: string | undefined;
+  const hasSelectedThumbnail = Boolean(metadata.thumbnailPath || metadata.thumbnailDataUrl);
   const thumbBinary = resolveThumbnailBinary(metadata.thumbnailPath, metadata.thumbnailDataUrl);
-  if (primaryBroadcastId && thumbBinary) {
+  if (hasSelectedThumbnail && !thumbBinary) {
+    thumbnailWarning =
+      'Selected thumbnail could not be read as JPEG/PNG. Re-select the image in the Thumbnail Upload Card.';
+    log?.(`[YouTube API] ${thumbnailWarning}`, 'warn');
+  } else if (thumbBinary && thumbBinary.buffer.length > YOUTUBE_THUMBNAIL_MAX_BYTES) {
+    thumbnailWarning = `Thumbnail is ${(thumbBinary.buffer.length / 1024 / 1024).toFixed(2)} MB; YouTube's limit is 2 MB. Re-select the image so LocalStreamer can compress it.`;
+    log?.(`[YouTube API] ${thumbnailWarning}`, 'warn');
+  } else if (primaryBroadcastId && thumbBinary) {
     const broadcastIdsForThumb =
       targetBroadcasts.length > 0
         ? Array.from(new Set([primaryBroadcastId, ...targetBroadcasts.map((b) => b.id)]))
@@ -565,12 +599,15 @@ export async function syncYouTubeLiveBroadcast(
       );
       if (thumbRes.ok) {
         thumbnailUploaded = true;
+      } else if (!thumbnailWarning) {
+        thumbnailWarning = describeThumbnailError(thumbRes.httpStatus, thumbRes.errorDetail);
       }
       log?.(
         `[YouTube API] Thumbnail upload for videoId="${bId}" ${thumbRes.ok ? 'succeeded' : `failed (${thumbRes.errorDetail || ''})`} [HTTP ${thumbRes.httpStatus}]`,
         thumbRes.ok ? 'api' : 'warn'
       );
     }
+    if (thumbnailUploaded) thumbnailWarning = undefined;
   }
 
   // Step 5: Bind primaryBroadcastId to the matched streamId
@@ -614,5 +651,68 @@ export async function syncYouTubeLiveBroadcast(
     // Preserve the user's configured stream key if they entered one!
     discoveredStreamKey: (fallbackStreamKey || '').trim() || streamInfo?.streamKey || '',
     thumbnailUploaded,
+    thumbnailWarning,
   };
+}
+
+/**
+ * YouTube can reset the custom thumbnail of a stream-key (Control Room) broadcast at the moment it
+ * transitions to `live`. This watcher polls the broadcast status after FFmpeg starts and re-applies
+ * the custom thumbnail once it is live (or after the polling window ends).
+ */
+export async function reapplyYouTubeThumbnailWhenLive(
+  accessToken: string,
+  broadcastId: string,
+  metadata: BroadcastMetadata,
+  options?: {
+    googleApiBaseUrl?: string;
+    onApiLog?: (message: string, level?: 'api' | 'warn' | 'error') => void;
+    pollIntervalMs?: number;
+    maxWaitMs?: number;
+    isCancelled?: () => boolean;
+  }
+): Promise<boolean> {
+  const base = (options?.googleApiBaseUrl || 'https://www.googleapis.com').replace(/\/+$/, '');
+  const log = options?.onApiLog;
+  const thumbBinary = resolveThumbnailBinary(metadata.thumbnailPath, metadata.thumbnailDataUrl);
+  if (!broadcastId || !thumbBinary || thumbBinary.buffer.length > YOUTUBE_THUMBNAIL_MAX_BYTES) {
+    return false;
+  }
+
+  const pollIntervalMs = options?.pollIntervalMs ?? 10000;
+  const maxWaitMs = options?.maxWaitMs ?? 180000;
+  const startedAt = Date.now();
+  let lifeCycle = '';
+
+  while (Date.now() - startedAt < maxWaitMs) {
+    if (options?.isCancelled?.()) return false;
+    try {
+      const resp = await fetch(
+        `${base}/youtube/v3/liveBroadcasts?part=id,status&id=${encodeURIComponent(broadcastId)}`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      if (resp.ok) {
+        const json: any = await resp.json();
+        lifeCycle = json?.items?.[0]?.status?.lifeCycleStatus || '';
+        if (lifeCycle === 'live' || lifeCycle === 'complete') break;
+      }
+    } catch {
+      // Keep polling
+    }
+    await new Promise((r) => setTimeout(r, pollIntervalMs));
+  }
+
+  if (options?.isCancelled?.()) return false;
+  const res = await uploadYouTubeBroadcastThumbnail(
+    accessToken,
+    broadcastId,
+    thumbBinary.buffer,
+    thumbBinary.mimeType,
+    base
+  );
+  log?.(
+    `[YouTube API] Re-applied custom thumbnail after broadcast went ${lifeCycle || 'live'} (videoId="${broadcastId}") ${res.ok ? 'succeeded' : `failed (${describeThumbnailError(res.httpStatus, res.errorDetail)})`} [HTTP ${res.httpStatus}]`,
+    res.ok ? 'api' : 'warn'
+  );
+  return res.ok;
 }
