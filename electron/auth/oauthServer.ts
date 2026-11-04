@@ -485,19 +485,31 @@ export class LoopbackOAuthServer {
           `[OAuth 2.0] Verified YouTube channel "${verifiedChannel.title}" (${verifiedChannel.handle}, ${verifiedChannel.subscriberCountFormatted}) [HTTP 200].`
         );
 
-        let discoveredKey = payload.existingStreamKey || '';
+        const preferredKey = (payload.existingStreamKey || '').trim();
+        let discoveredKey = preferredKey;
         let discoveredUrl = 'rtmp://a.rtmp.youtube.com/live2';
 
         try {
           const streamResp = await fetch(
-            `${googleApiBase.replace(/\/+$/, '')}/youtube/v3/liveStreams?part=cdn,snippet&mine=true`,
+            `${googleApiBase.replace(/\/+$/, '')}/youtube/v3/liveStreams?part=cdn,snippet&mine=true&maxResults=50`,
             { headers: { Authorization: `Bearer ${cleanToken}` } }
           );
           if (streamResp.ok) {
             const streamJson: any = await streamResp.json();
-            const ingestion = streamJson.items?.[0]?.cdn?.ingestionInfo;
-            if (ingestion?.streamName) discoveredKey = ingestion.streamName;
-            if (ingestion?.ingestionAddress) discoveredUrl = ingestion.ingestionAddress;
+            const items: any[] = Array.isArray(streamJson?.items) ? streamJson.items : [];
+            const matched = preferredKey
+              ? items.find(
+                  (it) => String(it?.cdn?.ingestionInfo?.streamName || '').trim() === preferredKey
+                )
+              : null;
+            const chosen = matched || items[0];
+            const ingestion = chosen?.cdn?.ingestionInfo;
+            if (!preferredKey && ingestion?.streamName) {
+              discoveredKey = ingestion.streamName;
+            }
+            if (ingestion?.ingestionAddress) {
+              discoveredUrl = ingestion.ingestionAddress;
+            }
           }
         } catch {
           // Keep existing stream key
@@ -1024,7 +1036,8 @@ export class LoopbackOAuthServer {
       decrypted?.refreshToken &&
       credentials.youtubeClientId.trim() &&
       credentials.youtubeClientSecret.trim() &&
-      !decrypted.refreshToken.startsWith('youtube_refresh_')
+      !decrypted.refreshToken.startsWith('youtube_refresh_') &&
+      !decrypted.refreshToken.startsWith('yt_direct_refresh_')
     ) {
       try {
         const resp = await fetch('https://oauth2.googleapis.com/token', {
@@ -1055,8 +1068,46 @@ export class LoopbackOAuthServer {
           };
         }
       } catch {
-        // Fallback to local token renewal
+        // Keep existing real token below
       }
+    }
+
+    // If the user has a real OAuth token (e.g. from Path 1 Direct Access Token), NEVER overwrite it with a simulated token!
+    if (
+      decrypted?.accessToken &&
+      !decrypted.accessToken.startsWith('youtube_access_') &&
+      !decrypted.accessToken.startsWith('twitch_access_')
+    ) {
+      if (provider === 'youtube') {
+        const googleApiBase =
+          this.endpointOverrides.googleApiBaseUrl || 'https://www.googleapis.com';
+        try {
+          const verified = await verifyYouTubeChannelProfile(
+            decrypted.accessToken,
+            googleApiBase
+          );
+          if (verified.httpStatus === 200) {
+            this.logApi(
+              `[OAuth 2.0] Re-verified YouTube channel "${verified.title}" (${verified.handle}, ${verified.subscriberCountFormatted}) [HTTP 200].`
+            );
+            return {
+              ...account,
+              displayName: verified.title,
+              handle: verified.handle,
+              avatarUrl: verified.avatarUrl || account.avatarUrl,
+              subscriberOrFollowerCount: verified.subscriberCountFormatted,
+              expiresAt: now + 3600 * 1000,
+            };
+          }
+        } catch {
+          // Keep existing account & real token intact
+        }
+      }
+      return {
+        ...account,
+        connected: true,
+        expiresAt: now + 3600 * 1000,
+      };
     }
 
     const renewedEnc = encryptTokenPayload({

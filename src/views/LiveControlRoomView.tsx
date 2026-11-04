@@ -1178,15 +1178,28 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                   </button>
 
                   {syncResult && (
-                    <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 space-y-1.5 text-xs font-mono">
+                    <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2 text-xs font-mono">
                       {syncResult.platformResults.map((pr, idx) => (
-                        <div key={idx} className="flex items-center justify-between gap-2">
-                          <span className="uppercase text-zinc-300 font-bold">
-                            {pr.platform} {pr.httpStatus ? `(HTTP ${pr.httpStatus})` : ''}:
-                          </span>
-                          <span className={pr.ok ? 'text-emerald-400' : 'text-amber-300'}>
-                            {pr.ok ? `Synced "${pr.syncedTitle}"` : pr.warning}
-                          </span>
+                        <div key={idx} className="space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="uppercase text-zinc-300 font-bold shrink-0">
+                              {pr.platform} {pr.httpStatus ? `(HTTP ${pr.httpStatus})` : ''}:
+                            </span>
+                            <span className={pr.ok ? 'text-emerald-400 text-right' : 'text-rose-300 text-right'}>
+                              {pr.ok
+                                ? `Synced "${pr.syncedTitle}"${pr.broadcastId ? ` (${pr.broadcastId})` : ''}`
+                                : pr.warning}
+                            </span>
+                          </div>
+                          {!pr.ok && (pr.platform === 'youtube' || pr.platform === 'twitch') && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenConnectWizard?.(pr.platform as OAuthProvider)}
+                              className="w-full py-1.5 px-3 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-sans font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                              <span>Reconnect {pr.platform === 'youtube' ? 'YouTube' : 'Twitch'} Access Token</span>
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>

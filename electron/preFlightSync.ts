@@ -151,6 +151,18 @@ export async function executePreFlightMetadataSync(
           warning: msg,
         });
       }
+    } else if (ytAcc?.connected && ytAcc.accountId.startsWith('UC')) {
+      const msg =
+        'Your YouTube Access Token needs to be re-linked (previous Refresh reset the token). Click "Switch Channel" -> "1. Instant Connect (30s)" and paste a fresh Access Token from Google OAuth Playground.';
+      log?.(`[YouTube API] ${msg}`, 'error');
+      warnings.push(msg);
+      platformResults.push({
+        platform: 'youtube',
+        ok: false,
+        httpStatus: 401,
+        endpoint: 'PUT /youtube/v3/liveBroadcasts',
+        warning: msg,
+      });
     } else if (ytAcc?.connected) {
       if (ytAcc.autoDiscoveredStreamKey && !ytDest.streamKey) {
         ytDest.streamKey = ytAcc.autoDiscoveredStreamKey;

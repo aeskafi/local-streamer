@@ -615,6 +615,21 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
       expect(directYt.account?.displayName).toBe('LocalStreamer Studio Official');
       expect(directYt.discoveredStreamKey).toBe('yt-live-e2e-key-7788');
 
+      // Verify refreshAccountToken with empty youtubeClientId NEVER overwrites real ya29.* token with simulated token
+      const refreshedDirectYt = await oauthLoopbackManager.refreshAccountToken(
+        'youtube',
+        directYt.account!,
+        {
+          youtubeClientId: '',
+          youtubeClientSecret: '',
+          twitchClientId: '',
+          twitchClientSecret: '',
+          loopbackPort: 8989,
+        }
+      );
+      const decryptedAfterRefresh = decryptTokenPayload(refreshedDirectYt.encryptedTokenBlob);
+      expect(decryptedAfterRefresh?.accessToken).toBe('ya29.direct_playground_token');
+
       // E. Verify Google Cloud client_secret.json parser
       const parsedJson = parseGoogleClientSecretJson(
         JSON.stringify({
