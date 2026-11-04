@@ -1,5 +1,9 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import { BroadcastMetadata, PreFlightPlatformResult } from '../types';
+
+/** In-memory cache of last uploaded thumbnail SHA-256 per broadcastId to avoid burning 50 quota units re-uploading identical key art. */
+const uploadedThumbnailHashCache = new Map<string, string>();
 
 export interface YouTubeStreamIngestionInfo {
   streamId: string;
@@ -22,9 +26,24 @@ function maskKey(key: string): string {
 /** YouTube Data API v3 `thumbnails.set` maximum file size. */
 export const YOUTUBE_THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
 
+function stripHtmlTags(input: string): string {
+  return (input || '').replace(/<[^>]*>/g, '').trim();
+}
+
+export function formatYouTubeApiError(httpStatus: number, rawMessage?: string): string {
+  const clean = stripHtmlTags(rawMessage || `HTTP ${httpStatus}`);
+  if (httpStatus === 403 && /quota/i.test(clean)) {
+    return `HTTP 403 Quota Exceeded: The Google Cloud project (or OAuth Playground's shared public credential pool) has reached its 10,000-unit daily YouTube Data API limit. Fix in 60s: use your own Google Cloud OAuth Client ID (Switch Channel -> 2. Drop client_secret.json, or click the Gear icon in OAuth Playground -> "Use your own OAuth credentials"). You can still click GO LIVE to stream via RTMP immediately.`;
+  }
+  return `HTTP ${httpStatus}: ${clean}`;
+}
+
 /** Turns raw `thumbnails.set` failures into actionable guidance for the user. */
 export function describeThumbnailError(httpStatus: number, errorDetail?: string): string {
-  const detail = errorDetail || `HTTP ${httpStatus}`;
+  const detail = stripHtmlTags(errorDetail || `HTTP ${httpStatus}`);
+  if (httpStatus === 403 && /quota/i.test(detail)) {
+    return formatYouTubeApiError(httpStatus, detail);
+  }
   if (httpStatus === 403 && /permission|custom video thumbnails|forbidden/i.test(detail)) {
     return `YouTube refused the custom thumbnail (${detail}). Custom thumbnails require a verified channel: verify your phone number at https://www.youtube.com/verify, then sync again.`;
   }
@@ -310,6 +329,7 @@ export async function syncYouTubeLiveBroadcast(
 
   // Step 2: Query existing liveBroadcasts on the channel (with broadcastType=all so persistent YouTube Studio Control Room broadcasts are included!)
   const targetBroadcasts: any[] = [];
+  let listQuotaError: Error | null = null;
   try {
     let listResp = await fetch(
       `${base}/youtube/v3/liveBroadcasts?part=id,snippet,status,contentDetails&mine=true&broadcastType=all&maxResults=50`,
@@ -317,7 +337,7 @@ export async function syncYouTubeLiveBroadcast(
         headers: { Authorization: `Bearer ${accessToken}` },
       }
     );
-    if (!listResp.ok) {
+    if (!listResp.ok && listResp.status !== 403 && listResp.status !== 401) {
       listResp = await fetch(
         `${base}/youtube/v3/liveBroadcasts?part=id,snippet,status,contentDetails&mine=true&maxResults=50`,
         {
@@ -326,7 +346,22 @@ export async function syncYouTubeLiveBroadcast(
       );
     }
 
-    if (listResp.ok) {
+    if (listResp.status === 403 || listResp.status === 401) {
+      let apiMsg = '';
+      try {
+        const errJson: any = await listResp.json();
+        apiMsg = errJson?.error?.message || errJson?.error_description || '';
+      } catch {
+        // Ignore
+      }
+      if (/quota/i.test(apiMsg) || listResp.status === 401) {
+        const formatted = formatYouTubeApiError(listResp.status, apiMsg);
+        log?.(`[YouTube API] ${formatted}`, 'error');
+        const err: any = new Error(formatted);
+        err.httpStatus = listResp.status;
+        listQuotaError = err;
+      }
+    } else if (listResp.ok) {
       const listJson: any = await listResp.json();
       const allItems: any[] = Array.isArray(listJson.items) ? listJson.items : [];
       const editableItems = allItems.filter((b) => {
@@ -334,118 +369,67 @@ export async function syncYouTubeLiveBroadcast(
         return state !== 'complete' && state !== 'revoked';
       });
 
-      // Priority 1: Broadcast bound to the matched streamId
-      if (streamInfo?.streamId) {
-        const boundMatch = editableItems.find(
-          (b) => b?.contentDetails?.boundStreamId === streamInfo.streamId
-        );
-        if (boundMatch) {
-          targetBroadcasts.push(boundMatch);
-        }
-      }
-
-      // Priority 2: Also include any currently 'ready', 'live', 'testing', 'created', or default Control Room broadcasts
-      // so whichever broadcast is open in YouTube Studio gets updated!
-      for (const item of editableItems) {
-        if (!targetBroadcasts.some((tb) => tb.id === item.id)) {
-          const state = item?.status?.lifeCycleStatus;
-          if (
-            state === 'ready' ||
-            state === 'live' ||
-            state === 'testing' ||
-            state === 'created' ||
-            Boolean(item?.snippet?.isDefaultBroadcast) ||
-            item.id === metadata.activeBroadcastId
-          ) {
-            targetBroadcasts.push(item);
-          }
-        }
+      // Pick the single best target broadcast to conserve YouTube API quota (50 units per PUT):
+      // 1. Broadcast bound to the user's configured streamId
+      // 2. Active broadcast ID or persistent default Control Room broadcast
+      // 3. Currently live / testing / ready broadcast
+      const boundMatch = streamInfo?.streamId
+        ? editableItems.find((b) => b?.contentDetails?.boundStreamId === streamInfo.streamId)
+        : undefined;
+      const defaultMatch = editableItems.find(
+        (b) =>
+          Boolean(b?.snippet?.isDefaultBroadcast) ||
+          (metadata.activeBroadcastId && b.id === metadata.activeBroadcastId)
+      );
+      const readyMatch = editableItems.find((b) => {
+        const s = b?.status?.lifeCycleStatus;
+        return s === 'live' || s === 'testing' || s === 'ready' || s === 'created';
+      });
+      const chosen = boundMatch || defaultMatch || readyMatch || editableItems[0];
+      if (chosen) {
+        targetBroadcasts.push(chosen);
       }
     }
   } catch {
     // If listing fails or mock server returns 404 on GET /liveBroadcasts, fall through to POST insert
   }
 
+  if (listQuotaError) {
+    throw listQuotaError;
+  }
+
   let primaryBroadcastId = '';
   let boundStreamId: string | undefined = streamInfo?.streamId;
   let lastHttpStatus = 200;
-  let usedEndpoint = 'PUT /youtube/v3/liveBroadcasts';
+  let usedEndpoint = 'PUT /youtube/v3/videos';
 
-  // Step 3A: Update existing YouTube Studio broadcast(s) in-place via PUT
+  // Step 3A: Update the matched YouTube Studio broadcast in-place (using 1 single 50-unit PUT call!)
   if (targetBroadcasts.length > 0) {
     for (const existing of targetBroadcasts) {
       const bId: string = existing.id;
-      const lifeCycle: string = existing?.status?.lifeCycleStatus || 'ready';
-      const isAlreadyLiveOrTesting =
-        lifeCycle === 'live' || lifeCycle === 'testing' || lifeCycle === 'liveStarting';
       const isDefaultBroadcast = Boolean(existing?.snippet?.isDefaultBroadcast);
 
-      const putEndpoint = `${base}/youtube/v3/liveBroadcasts?part=snippet,status,contentDetails`;
-      log?.(
-        `[YouTube API] PUT ${putEndpoint} (updating existing broadcast id="${bId}", status="${lifeCycle}", title="${ytTitle}", privacy="${metadata.visibility}")`
+      // Primary 50-unit update: PUT /youtube/v3/videos?part=snippet,status updates Title, Description,
+      // Category (categoryId), Tags, Privacy (privacyStatus), and MadeForKids in a single API call!
+      const videoOk = await updateYouTubeBroadcastVideoResource(
+        accessToken,
+        bId,
+        ytTitle,
+        ytDesc,
+        metadata.youtubeCategoryId || '28',
+        metadata.visibility || 'public',
+        Boolean(metadata.youtubeMadeForKids),
+        metadata.twitchTags || [],
+        base,
+        log
       );
 
-      const existingContentDetails = existing.contentDetails || {};
-      const updatedContentDetails: Record<string, any> = {
-        enableAutoStart: isAlreadyLiveOrTesting
-          ? Boolean(existingContentDetails.enableAutoStart ?? true)
-          : Boolean(metadata.youtubeAutoStart ?? existingContentDetails.enableAutoStart ?? true),
-        enableAutoStop: isAlreadyLiveOrTesting
-          ? Boolean(existingContentDetails.enableAutoStop ?? true)
-          : Boolean(metadata.youtubeAutoStop ?? existingContentDetails.enableAutoStop ?? true),
-        latencyPreference: isAlreadyLiveOrTesting
-          ? existingContentDetails.latencyPreference || 'normal'
-          : metadata.youtubeLatencyPreference || existingContentDetails.latencyPreference || 'normal',
-        enableDvr: Boolean(existingContentDetails.enableDvr ?? true),
-        enableEmbed: Boolean(existingContentDetails.enableEmbed ?? true),
-        recordFromStart: Boolean(existingContentDetails.recordFromStart ?? true),
-        monitorStream: {
-          enableMonitorStream: Boolean(
-            existingContentDetails?.monitorStream?.enableMonitorStream ?? false
-          ),
-          broadcastStreamDelayMs: Number(
-            existingContentDetails?.monitorStream?.broadcastStreamDelayMs || 0
-          ),
-        },
-      };
-
-      const putBody: Record<string, any> = {
-        id: bId,
-        snippet: {
-          title: ytTitle,
-          description: ytDesc,
-          ...(!isDefaultBroadcast && existing?.snippet?.scheduledStartTime
-            ? { scheduledStartTime: existing.snippet.scheduledStartTime }
-            : !isDefaultBroadcast
-              ? { scheduledStartTime: nowIso }
-              : {}),
-        },
-        status: {
-          privacyStatus: metadata.visibility || 'public',
-          selfDeclaredMadeForKids: Boolean(metadata.youtubeMadeForKids),
-        },
-        contentDetails: updatedContentDetails,
-      };
-
-      const putResp = await fetch(putEndpoint, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(putBody),
-      });
-
-      lastHttpStatus = putResp.status;
-
-      if (putResp.ok) {
+      if (videoOk) {
         if (!primaryBroadcastId) primaryBroadcastId = bId;
-        log?.(
-          `[YouTube API] Updated LiveBroadcast id="${bId}" in YouTube Studio [HTTP ${putResp.status}]`
-        );
+        lastHttpStatus = 200;
       } else {
-        // Fallback: if PUT with contentDetails failed (e.g. persistent default broadcast restriction),
-        // retry PUT with only part=snippet,status
+        // Fallback for mock servers or broadcasts requiring PUT /youtube/v3/liveBroadcasts
+        usedEndpoint = 'PUT /youtube/v3/liveBroadcasts';
         const fallbackPutEndpoint = `${base}/youtube/v3/liveBroadcasts?part=snippet,status`;
         const retryBody: Record<string, any> = {
           id: bId,
@@ -476,24 +460,6 @@ export async function syncYouTubeLiveBroadcast(
             `[YouTube API] Updated LiveBroadcast snippet/status id="${bId}" [HTTP ${retryResp.status}]`
           );
         }
-      }
-
-      // Always also update the underlying Video resource (title, description, categoryId, tags, privacyStatus)
-      const videoOk = await updateYouTubeBroadcastVideoResource(
-        accessToken,
-        bId,
-        ytTitle,
-        ytDesc,
-        metadata.youtubeCategoryId || '28',
-        metadata.visibility || 'public',
-        Boolean(metadata.youtubeMadeForKids),
-        metadata.twitchTags || [],
-        base,
-        log
-      );
-      if (videoOk && !primaryBroadcastId) {
-        primaryBroadcastId = bId;
-        lastHttpStatus = 200;
       }
     }
   }
@@ -533,16 +499,16 @@ export async function syncYouTubeLiveBroadcast(
     lastHttpStatus = broadcastResp.status;
 
     if (!broadcastResp.ok) {
-      let errDetail = `HTTP ${broadcastResp.status}`;
+      let apiMsg = '';
       try {
         const errJson: any = await broadcastResp.json();
-        const apiMsg = errJson?.error?.message || errJson?.error_description;
-        if (apiMsg) errDetail = `HTTP ${broadcastResp.status}: ${apiMsg}`;
+        apiMsg = errJson?.error?.message || errJson?.error_description || '';
       } catch {
         // Keep status code
       }
-      log?.(`[YouTube API] liveBroadcasts sync failed (${errDetail})`, 'error');
-      const error: any = new Error(`YouTube liveBroadcasts sync failed (${errDetail})`);
+      const formatted = formatYouTubeApiError(broadcastResp.status, apiMsg);
+      log?.(`[YouTube API] liveBroadcasts sync failed (${formatted})`, 'error');
+      const error: any = new Error(`YouTube liveBroadcasts sync failed (${formatted})`);
       error.httpStatus = broadcastResp.status;
       throw error;
     }
@@ -568,7 +534,7 @@ export async function syncYouTubeLiveBroadcast(
     );
   }
 
-  // Step 4: Upload Custom 16:9 Thumbnail to the target broadcast(s)
+  // Step 4: Upload Custom 16:9 Thumbnail to the target broadcast (skipping if identical hash already uploaded!)
   let thumbnailUploaded = false;
   let thumbnailWarning: string | undefined;
   const hasSelectedThumbnail = Boolean(metadata.thumbnailPath || metadata.thumbnailDataUrl);
@@ -581,33 +547,34 @@ export async function syncYouTubeLiveBroadcast(
     thumbnailWarning = `Thumbnail is ${(thumbBinary.buffer.length / 1024 / 1024).toFixed(2)} MB; YouTube's limit is 2 MB. Re-select the image so LocalStreamer can compress it.`;
     log?.(`[YouTube API] ${thumbnailWarning}`, 'warn');
   } else if (primaryBroadcastId && thumbBinary) {
-    const broadcastIdsForThumb =
-      targetBroadcasts.length > 0
-        ? Array.from(new Set([primaryBroadcastId, ...targetBroadcasts.map((b) => b.id)]))
-        : [primaryBroadcastId];
-
-    for (const bId of broadcastIdsForThumb) {
+    const thumbHash = crypto.createHash('sha256').update(thumbBinary.buffer).digest('hex');
+    if (uploadedThumbnailHashCache.get(primaryBroadcastId) === thumbHash) {
+      thumbnailUploaded = true;
       log?.(
-        `[YouTube API] Uploading custom thumbnail (${thumbBinary.mimeType}, ${Math.round(thumbBinary.buffer.length / 1024)} KB) to /upload/youtube/v3/thumbnails/set?videoId=${bId}...`
+        `[YouTube API] Custom thumbnail for videoId="${primaryBroadcastId}" unchanged (SHA-256 cached) — skipped redundant 50-unit upload.`
+      );
+    } else {
+      log?.(
+        `[YouTube API] Uploading custom thumbnail (${thumbBinary.mimeType}, ${Math.round(thumbBinary.buffer.length / 1024)} KB) to /upload/youtube/v3/thumbnails/set?videoId=${primaryBroadcastId}...`
       );
       const thumbRes = await uploadYouTubeBroadcastThumbnail(
         accessToken,
-        bId,
+        primaryBroadcastId,
         thumbBinary.buffer,
         thumbBinary.mimeType,
         base
       );
       if (thumbRes.ok) {
         thumbnailUploaded = true;
-      } else if (!thumbnailWarning) {
+        uploadedThumbnailHashCache.set(primaryBroadcastId, thumbHash);
+      } else {
         thumbnailWarning = describeThumbnailError(thumbRes.httpStatus, thumbRes.errorDetail);
       }
       log?.(
-        `[YouTube API] Thumbnail upload for videoId="${bId}" ${thumbRes.ok ? 'succeeded' : `failed (${thumbRes.errorDetail || ''})`} [HTTP ${thumbRes.httpStatus}]`,
+        `[YouTube API] Thumbnail upload for videoId="${primaryBroadcastId}" ${thumbRes.ok ? 'succeeded' : `failed (${stripHtmlTags(thumbRes.errorDetail || '')})`} [HTTP ${thumbRes.httpStatus}]`,
         thumbRes.ok ? 'api' : 'warn'
       );
     }
-    if (thumbnailUploaded) thumbnailWarning = undefined;
   }
 
   // Step 5: Bind primaryBroadcastId to the matched streamId
