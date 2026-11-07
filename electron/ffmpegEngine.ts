@@ -61,12 +61,16 @@ export class FfmpegEngine extends EventEmitter {
   private playlist: MediaItem[] = [];
   private playlistMode: PlaylistMode = 'single';
   private bufferGuard = false;
+  private activeBufferGuard = false;
   private destinations: StreamDestination[] = [];
   private settings?: GlobalEngineSettings;
   private streamTitle = 'Live Broadcast';
   private currentIndex = 0;
   private sessionStartMs = 0;
   private hasRetriedSoftwareFallback = false;
+  private networkReconnectCount = 0;
+  private resumeOffsetSec = 0;
+  private reconnectTimer: NodeJS.Timeout | null = null;
 
   private resolvedFfmpeg: ResolvedBinary | null = null;
   private resolvedFfprobe: ResolvedBinary | null = null;
@@ -311,14 +315,19 @@ export class FfmpegEngine extends EventEmitter {
           const videoStream = streams.find((s) => s.codec_type === 'video') || {};
           const audioStreams = streams.filter((s) => s.codec_type === 'audio');
           let bestAudioIdx = 0;
-          let bestAudioBitrate = -1;
-          audioStreams.forEach((as, idx) => {
-            const br = parseInt(as.bit_rate || '0', 10) || 0;
-            if (br > bestAudioBitrate) {
-              bestAudioBitrate = br;
-              bestAudioIdx = idx;
-            }
-          });
+          const firstTrackBitrate = parseInt(audioStreams[0]?.bit_rate || '0', 10) || 0;
+          // In OBS multi-track recordings, Track 1 (index 0) is the master stream mix.
+          // Only fall back to another audio track if Track 1 is silent/empty (< 48 kbps).
+          if (firstTrackBitrate < 48000 && audioStreams.length > 1) {
+            let bestAudioBitrate = firstTrackBitrate;
+            audioStreams.forEach((as, idx) => {
+              const br = parseInt(as.bit_rate || '0', 10) || 0;
+              if (br > bestAudioBitrate) {
+                bestAudioBitrate = br;
+                bestAudioIdx = idx;
+              }
+            });
+          }
           const audioStream = audioStreams[bestAudioIdx] || {};
 
           let fps = 30;
@@ -448,6 +457,12 @@ export class FfmpegEngine extends EventEmitter {
     this.isSwappingBrb = false;
     this.brbActive = false;
     this.hasRetriedSoftwareFallback = false;
+    this.networkReconnectCount = 0;
+    this.resumeOffsetSec = 0;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     this.sessionStartMs = Date.now();
     this.peakHoldLeftDb = -60;
     this.peakHoldRightDb = -60;
@@ -565,9 +580,19 @@ export class FfmpegEngine extends EventEmitter {
     }
 
     const useNativeLoop = this.playlistMode === 'loop' && this.playlist.length === 1;
-    const useBufferGuard = this.bufferGuard && !useNativeLoop;
+    const isLongH264Video =
+      (media.durationSec || 0) > 120 && (!media.videoCodec || /264|avc/i.test(media.videoCodec));
+    const useBufferGuard = this.bufferGuard && !useNativeLoop && !isLongH264Video;
+    this.activeBufferGuard = useBufferGuard;
     const paddingSec = useBufferGuard ? 6 : 0;
     const enablePreview = this.settings?.enableLivePreviewThumbnails !== false;
+
+    if (this.bufferGuard && isLongH264Video && this.resumeOffsetSec === 0) {
+      this.emitLog(
+        'info',
+        `Stream Copy Optimization: "${media.name}" is ${Math.round((media.durationSec || 0) / 60)}m long (H.264). Using zero-CPU Direct Stream Copy (-c:v copy) instead of Buffer Guard software re-encoding to maintain 1.0x real-time speed.`
+      );
+    }
 
     const {
       args,
@@ -587,6 +612,7 @@ export class FfmpegEngine extends EventEmitter {
       enablePreviewPipe: enablePreview,
       enableAudioStats: true,
       availableEncoders: this.getAvailableEncoders(),
+      seekOffsetSec: this.resumeOffsetSec,
     });
 
     if (fellBackToSoftware && requestedEncoder) {
@@ -646,6 +672,7 @@ export class FfmpegEngine extends EventEmitter {
   private attachProcessListeners(proc: ChildProcess, media: MediaItem | null): void {
     let stdoutBuffer = '';
     let sawEncoderInitFailure = false;
+    let sawBrokenPipe = false;
 
     // 1. Parse `-progress pipe:1` & `ametadata` on stdout
     proc.stdout?.on('data', (chunk: Buffer) => {
@@ -688,7 +715,7 @@ export class FfmpegEngine extends EventEmitter {
           this.updateAudioLevelsFromStat(astat);
           continue;
         }
-        if (/Parsed_ametadata|lavfi\.astats/i.test(line)) {
+        if (/\[Parsed_astats_|Parsed_ametadata|lavfi\.astats/i.test(line)) {
           continue;
         }
 
@@ -706,6 +733,10 @@ export class FfmpegEngine extends EventEmitter {
           )
         ) {
           sawEncoderInitFailure = true;
+        }
+
+        if (/broken pipe|all tee outputs failed|connection reset by peer|error muxing a packet/i.test(line)) {
+          sawBrokenPipe = true;
         }
 
         const isErrorLine =
@@ -843,6 +874,30 @@ export class FfmpegEngine extends EventEmitter {
         return;
       }
 
+      if (
+        (code === 224 || sawBrokenPipe) &&
+        media &&
+        !this.isStoppingGracefully &&
+        this.networkReconnectCount < 5
+      ) {
+        this.networkReconnectCount += 1;
+        const progressedSec = Math.max(0, Math.floor((this.telemetry.outTimeMs || 0) / 1000));
+        if (progressedSec > 2) {
+          this.resumeOffsetSec += progressedSec;
+        }
+        this.emitLog(
+          'warn',
+          `RTMP socket interrupted (code=${code}, brokenPipe=${sawBrokenPipe}). Auto-reconnecting stream [attempt ${this.networkReconnectCount}/5] from ${this.resumeOffsetSec}s...`
+        );
+        this.reconnectTimer = setTimeout(() => {
+          this.reconnectTimer = null;
+          if (!this.isStoppingGracefully && this.telemetry.state !== 'idle') {
+            this.spawnFilePipeline(media, this.currentIndex);
+          }
+        }, 1500);
+        return;
+      }
+
       this.emitLog('error', `FFmpeg exited unexpectedly with code ${code} (signal: ${signal || 'none'}).`);
       this.telemetry.state = 'error';
       for (const id of Object.keys(this.telemetry.destinations)) {
@@ -899,7 +954,7 @@ export class FfmpegEngine extends EventEmitter {
       }
 
       const now = Date.now();
-      const inPreRoll = this.bufferGuard && !this.brbActive && this.telemetry.outTimeMs < 3000;
+      const inPreRoll = this.activeBufferGuard && !this.brbActive && this.telemetry.outTimeMs < 3000;
 
       if (inPreRoll) {
         this.telemetry.audioVu = { leftDb: -60, rightDb: -60, peakDb: -60 };

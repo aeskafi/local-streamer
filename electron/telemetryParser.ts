@@ -351,6 +351,7 @@ export function buildFfmpegMultiStreamCommand(
     enablePreviewPipe?: boolean;
     enableAudioStats?: boolean;
     availableEncoders?: string[];
+    seekOffsetSec?: number;
   }
 ): {
   args: string[];
@@ -364,6 +365,8 @@ export function buildFfmpegMultiStreamCommand(
   const audioIdx = options?.audioStreamIndex ?? 0;
   const loopArgs = options?.streamLoop ? ['-stream_loop', '-1'] : [];
   const loopDisplay = options?.streamLoop ? '-stream_loop -1 ' : '';
+  const seekSec = options?.seekOffsetSec && options.seekOffsetSec > 0 ? Math.floor(options.seekOffsetSec) : 0;
+  const seekArgs = seekSec > 0 ? ['-ss', String(seekSec)] : [];
   const settings = options?.settings;
 
   const videoBitrate = settings?.videoBitrateKbps || 4500;
@@ -401,6 +404,7 @@ export function buildFfmpegMultiStreamCommand(
 
     const args: string[] = [
       '-hide_banner',
+      ...seekArgs,
       '-i',
       filePath,
       '-map',
@@ -445,11 +449,13 @@ export function buildFfmpegMultiStreamCommand(
     args.push('-f', 'tee', realTeeArg);
 
     if (options?.enablePreviewPipe) {
+      // Prepend matching tpad pre-roll so Output #1 (pipe:3) emits frames at t=0.0s instead of stalling Output #0 for 3.5s
+      const previewVf = `tpad=start_duration=${preSec}:start_mode=clone,${PREVIEW_PIPE_VF}`;
       args.push(
         '-map',
         '0:v:0',
         '-vf',
-        PREVIEW_PIPE_VF,
+        previewVf,
         '-q:v',
         '8',
         '-an',
@@ -479,10 +485,12 @@ export function buildFfmpegMultiStreamCommand(
     '-hide_banner',
     '-re',
     ...loopArgs,
+    ...seekArgs,
     '-i',
     filePath,
     '-re',
     ...loopArgs,
+    ...seekArgs,
     '-i',
     filePath,
     '-map',

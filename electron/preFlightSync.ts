@@ -175,6 +175,12 @@ export async function executePreFlightMetadataSync(
       log?.(
         `[YouTube API] Synced liveBroadcasts "${ytTitle}" (broadcastId=${broadcastId}, boundStreamId=${boundStreamId}, privacy=${metadata.visibility}, latency=${metadata.youtubeLatencyPreference || 'normal'}) [HTTP 200]`
       );
+      if (ytAcc.accountId.startsWith('youtube-')) {
+        log?.(
+          `[YouTube API] Note: Connected profile "${ytAcc.displayName}" (${ytAcc.accountId}) is a Local Loopback Demo Profile. To update metadata & thumbnails on your real YouTube Studio broadcast, click the top-right Channel Chip -> "1. Instant Connect (30s)" and paste a real YouTube OAuth Access Token.`,
+          'warn'
+        );
+      }
       if (hasThumb) {
         log?.(
           `[YouTube API] Uploaded custom 16:9 thumbnail via POST /upload/youtube/v3/thumbnails/set?videoId=${broadcastId} [HTTP 200]`
