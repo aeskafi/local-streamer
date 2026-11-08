@@ -1,48 +1,122 @@
-# LocalStreamer Studio v2.0 — Multi-Target FFmpeg Broadcast Suite
+# LocalStreamer Studio — YouTube Studio Live Control Room & Multi-Target Broadcast Suite
 
 <div align="center">
 
-**A standalone, 100% local, cross-platform desktop broadcast studio for streaming pre-recorded video files directly to multiple live RTMP/RTMPS destinations (YouTube Live, Twitch, Kick, and Custom RTMP) simultaneously—with OAuth 2.0 metadata sync, live frame monitoring, stereo VU metering, and zero external cloud relays.**
+**A standalone, 100% local, cross-platform desktop broadcast studio engineered with the YouTube Studio production design system for streaming pre-recorded video files directly to multiple live RTMP/RTMPS destinations (YouTube Live, Twitch, Kick, and Custom RTMP) simultaneously—complete with OAuth 2.0 channel authorization, quota-optimized metadata & 16:9 thumbnail synchronization, zero-CPU `-c:v copy` streaming, live `pipe:3` confidence monitoring, stereo VU metering, and automatic RTMP pipe recovery.**
 
 [![Electron](https://img.shields.io/badge/Electron-34.x-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19.0-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.0-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-Multi--Stream_Tee-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
+[![SteamOS Ready](https://img.shields.io/badge/Steam_Deck-SteamOS_Ready-1A9FFF?logo=steamdeck&logoColor=white)](#steam-deck--linux-desktop-auto-build-shortcut)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2BA640.svg)](LICENSE)
 
 </div>
 
 ---
 
-## Overview
+## Table of Contents
 
-**LocalStreamer Studio v2.0** evolves local FFmpeg restreaming into a commercial-grade content creator suite. Designed around a modular 5-workspace studio deck, it lets creators queue local media files, manage universal and per-platform titles/tags/thumbnails via OAuth 2.0, monitor live output frames and stereo decibel levels in real time, trigger emergency BRB intermission slates without dropping RTMP connections, and audit historical session bandwidth—**100% locally on your machine**.
+1. [Overview](#overview)
+2. [YouTube Studio Production Design System & UI Architecture](#youtube-studio-production-design-system--ui-architecture)
+3. [OAuth 2.0 Channel Connection (3-Path Beginner-to-Pro Wizard)](#oauth-20-channel-connection-3-path-beginner-to-pro-wizard)
+4. [Quota-Optimized YouTube Data API v3 & Twitch Helix Sync](#quota-optimized-youtube-data-api-v3--twitch-helix-sync)
+5. [FFmpeg Broadcast Engine & Resilience Features](#ffmpeg-broadcast-engine--resilience-features)
+6. [System Architecture Diagram](#system-architecture-diagram)
+7. [Steam Deck & Linux Desktop Auto-Build Shortcut](#steam-deck--linux-desktop-auto-build-shortcut)
+8. [Getting Started & Commands](#getting-started--commands)
+9. [Project Structure](#project-structure)
 
 ---
 
-## Studio v2.0 Architecture & Workspaces
+## Overview
 
-LocalStreamer is organized around a collapsible left navigation sidebar ([`StudioSidebar.tsx`](src/components/StudioSidebar.tsx)) with 5 dedicated workspaces:
+**LocalStreamer Studio** transforms local FFmpeg restreaming into a studio-grade desktop broadcast control room modeled directly after **YouTube Studio**:
+- **YouTube Studio UI/UX Design System:** Built on YouTube Studio's exact Dark (`#1F1F1F` canvas, `#282828` header/drawer, `#212121` cards) and Light (`#F9F9F9` / `#FFFFFF`) color tokens, typography scale (`Roboto`), `56px` global top bar, `256px`/`72px` collapsible left navigation drawer with `112x112px` channel identity card, and `72px`-row content data tables with hover action toolbars.
+- **Real OAuth 2.0 & Instant Channel Switching:** Connect any YouTube or Twitch channel at runtime using the 3-path guided wizard (30-second OAuth Playground token paste, drag-and-drop `client_secret.json`, or 1-click loopback browser sign-in on `127.0.0.1:8989`).
+- **Pre-Flight Metadata & Custom 16:9 Thumbnail Uplink:** Automatically normalizes custom thumbnails to `1280×720` JPEG (`< 2 MB`), pushes title, description, category, COPPA `selfDeclaredMadeForKids`, privacy visibility, and latency preferences to your active YouTube Studio Control Room broadcast and Twitch channel before FFmpeg starts, and re-verifies thumbnail persistence once the stream transitions to `LIVE`.
+- **Rock-Solid Long-Form & Short-Clip Streaming:** Automatically uses **zero-CPU Direct Stream Copy (`-c:v copy`)** on full-length H.264 recordings (e.g., 60-minute 1080p OBS recordings) to maintain `1.0x` real-time speed, while supporting `+3s` Pre/Post Buffer Guard (`tpad`) for short clips and automatic RTMP socket reconnect (`-ss` resume) on network drops.
 
-1. **Studio Control (`studio`):**
-   - **Playlist Queue & `ffprobe` Inspector:** Supports Single, Sequential, and 24/7 Infinite Loop modes with smart multi-track audio selection.
-   - **Real-Time Telemetry & Live Preview Canvas:** Extracts low-overhead JPEG frames every 3 seconds (`-frames:v 1 -vf scale=320:-1`), renders dual-channel **Stereo Audio VU Meters (`L/R dBFS`)**, and tracks live **Network Health (RTT, Jitter, Packet Loss, Stability)**.
-   - **Emergency BRB / Intermission Slate:** One-click panic toggle seamlessly swaps the live output to a loopable SMPTE HD / custom intermission slate without severing downstream RTMP connections.
-2. **Broadcast Hub (`broadcast-hub` — [`BroadcastHubView.tsx`](src/views/BroadcastHubView.tsx)):**
-   - **Global Metadata Editor:** Stream Title with live character counters (`100` for YouTube, `140` for Twitch), Markdown Description editor with live preview, and Visibility selector (`Public`, `Unlisted`, `Private`).
-   - **YouTube Live Specifics:** Category ID selector, COPPA `Made for Kids` toggle, and `enableAutoStart` / `enableAutoStop` triggers.
-   - **Twitch Helix Specifics:** Real-time Game/Category autocomplete search and interactive Stream Tags manager (up to 10 tags).
-   - **Custom 16:9 Thumbnail Uplink & Template Engine:** Upload `.jpg`/`.png` key art and save/load recurring metadata presets.
-   - **Atomic Pre-Flight Pipeline Hook ([`preFlightSync.ts`](electron/preFlightSync.ts)):** Automatically verifies local media via `ffprobe`, pushes metadata to YouTube Data API v3 & Twitch Helix API, binds discovered RTMP keys, and provides a one-click *"Fall back to manual RTMP stream"* HUD prompt if an external API is unreachable.
-3. **Integrations & Accounts (`integrations` — [`IntegrationsView.tsx`](src/views/IntegrationsView.tsx)):**
-   - **Native OAuth 2.0 Loopback Engine ([`oauthServer.ts`](electron/auth/oauthServer.ts)):** Spins up an ephemeral HTTP listener on `127.0.0.1:8989`, launches the system browser via `shell.openExternal`, exchanges authorization codes for refresh tokens, and serves a branded completion page.
-   - **OS Keychain Encryption:** Encrypts OAuth tokens using Electron's `safeStorage` (with AES-256-GCM fallback on headless Linux).
-4. **Analytics & Logs (`analytics` — [`AnalyticsView.tsx`](src/views/AnalyticsView.tsx)):**
-   - Tracks total streamed hours, broadcast success rate (`%`), total egress bandwidth (`GB`/`MB`), throughput distribution charts, and exportable JSON session audit logs.
-5. **Engine Settings (`settings` — [`SettingsView.tsx`](src/views/SettingsView.tsx)):**
-   - **Hardware Acceleration:** Toggle between `libx264` (CPU), `h264_vaapi` (Linux AMD/Intel VA-API), `h264_nvenc` (NVIDIA NVENC), `h264_qsv` (Intel QuickSync), and `h264_videotoolbox` (macOS Apple Silicon).
-   - **Audio Normalization:** Choose between standard async resample, **EBU R128 Broadcast Loudnorm (`-16 LUFS`)**, or **Broadcast Dynamic Range Compressor**.
+---
+
+## YouTube Studio Production Design System & UI Architecture
+
+Defined in [`src/index.css`](src/index.css), [`SystemHeader.tsx`](src/components/SystemHeader.tsx), [`StudioSidebar.tsx`](src/components/StudioSidebar.tsx), [`PlaylistManager.tsx`](src/components/PlaylistManager.tsx), and [`LiveControlRoomView.tsx`](src/views/LiveControlRoomView.tsx):
+
+### 1. Typography Scale (`Roboto` fallback to system sans)
+| Element | Class | Spec |
+| :--- | :--- | :--- |
+| **Page / Channel Header Title** | `.yt-title-page` | `20px` / line-height `24px` / weight `600` |
+| **Section Headers & Card Titles** | `.yt-title-section` | `16px` / line-height `22px` / weight `500` |
+| **Primary Body & Table Cells** | `.yt-text-body` | `13px` / line-height `18px` / weight `400` |
+| **Sidebar & Tab Navigation** | `.yt-text-nav` | `14px` / line-height `20px` / weight `500` |
+| **Secondary Metadata & Labels** | `.yt-text-secondary` | `12px` / line-height `16px` / weight `400` |
+| **Badges, Micro-Counters & Tags** | `.yt-badge` | `11px` / line-height `14px` / weight `500` |
+| **KPI Big Numbers** | `.yt-kpi-value` | `28px` / line-height `36px` / weight `600` |
+
+### 2. Theme-Aware Color Palette (Dark Mode Default + Light Mode)
+| Token | Dark Mode (Default) | Light Mode |
+| :--- | :--- | :--- |
+| **App Canvas (`--yt-bg-canvas`)** | `#1F1F1F` | `#F9F9F9` |
+| **Header & Sidebar (`--yt-bg-header`)** | `#282828` | `#FFFFFF` |
+| **Card Surface (`--yt-bg-surface`)** | `#212121` | `#FFFFFF` |
+| **Row Hover (`--yt-row-hover`)** | `rgba(255, 255, 255, 0.08)` | `rgba(0, 0, 0, 0.04)` |
+| **Dividers & Borders (`--yt-border`)** | `1px solid rgba(255, 255, 255, 0.12)` | `1px solid #E5E5E5` |
+| **Primary / Secondary Text** | `#FFFFFF` / `#AAAAAA` | `#0D0D0D` / `#606060` |
+| **Interactive Accents** | YouTube Red `#FF0000` • Action Blue `#3EA6FF` • Analytics Green `#2BA640` • Danger `#CC0000` | Action Blue `#065FD4` |
+
+### 3. Master Layout & Core Components
+- **Global App Header (`56px` fixed height — [`SystemHeader.tsx`](src/components/SystemHeader.tsx)):**
+  - `40×40px` circular hamburger button, YouTube Studio play badge, centered global studio search bar (`max-width: 520px`, `border-radius: 8px`) with instant queue filtering, Stream Health pill (`EXCELLENT / GOOD / NO DATA`), Broadcast State badge (`READY / LIVE / ENDED`), `36px`-high `18px`-radius **Create** and **Go Live** pill buttons, `40×40px` circular utility icons (`Help`, `Notifications`, `Theme`), and `32×32px` user avatar with channel switcher popover.
+- **Collapsible Left Navigation Drawer (`256px` expanded / `72px` collapsed — [`StudioSidebar.tsx`](src/components/StudioSidebar.tsx)):**
+  - Top **Channel Identity Card** with centered `112×112px` circular avatar, `15px` bold channel name, and `12px` handle/subscriber count.
+  - `40px`-high navigation items (`Dashboard`, `Content`, `Analytics`, `Comments & Logs`, `Subtitles & Metadata`, `Stream Keys & OAuth`) with `20×20px` icons, `24px` icon margin, and `#FF0000` left accent indicator bar.
+  - Fixed bottom footer entries for `Settings` and `Send feedback`.
+- **Studio Data Tables ([`PlaylistManager.tsx`](src/components/PlaylistManager.tsx) & [`AnalyticsView.tsx`](src/views/AnalyticsView.tsx)):**
+  - `48px` sticky Filter Bar with `Filter` icon and removable `16px`-radius filter chips.
+  - `48px` Table Header (`12px` medium weight) and `72px` minimum-height rows with **`100×56px` (16:9) thumbnails** (`border-radius: 4px`), bottom-right `rgba(0, 0, 0, 0.8)` duration timestamp badges, 2-line clamped `13px` titles, visibility status icons, and a **Hover Action Bar** (`Edit`, `Analytics`, `Comments/Logs`, `Delete`).
+
+---
+
+## OAuth 2.0 Channel Connection (3-Path Beginner-to-Pro Wizard)
+
+Click the top-right **Avatar** or sidebar **Channel Card** to open [`ChannelConnectWizardModal.tsx`](src/components/ChannelConnectWizardModal.tsx), supporting 3 ways to connect any YouTube or Twitch channel at runtime:
+
+1. **Path 1 — Instant Connect (30 Seconds, Zero Cloud Project Setup):**
+   - Opens Google OAuth 2.0 Playground with all 3 required YouTube scopes pre-filled (`youtube`, `youtube.force-ssl`, `youtube.upload`), lets you sign into your channel and copy the `ya29...` Access Token (and optional Refresh Token), verifies the channel live via `GET /youtube/v3/channels?part=snippet,statistics&mine=true`, and auto-discovers your active bound RTMP stream key.
+2. **Path 2 — Drag-and-Drop `client_secret.json` (Permanent Auto-Refresh):**
+   - Drop your downloaded Google Cloud Desktop OAuth JSON file directly into the modal to auto-populate `youtubeClientId` and `youtubeClientSecret`.
+3. **Path 3 — 1-Click Loopback Browser Sign-In (`127.0.0.1:8989`):**
+   - Starts the native HTTP loopback listener ([`electron/auth/oauthServer.ts`](electron/auth/oauthServer.ts)) on `http://127.0.0.1:8989/oauth2callback` (YouTube) or `http://127.0.0.1:8989/twitch/callback` (Twitch) and encrypts tokens at rest via Electron `safeStorage`.
+
+---
+
+## Quota-Optimized YouTube Data API v3 & Twitch Helix Sync
+
+Implemented in [`electron/platforms/youtube-api.ts`](electron/platforms/youtube-api.ts), [`electron/platforms/twitch-api.ts`](electron/platforms/twitch-api.ts), and [`src/lib/thumbnail.ts`](src/lib/thumbnail.ts):
+
+- **~75% Lower YouTube Quota Consumption (~102–152 units per sync vs ~553 units):**
+  - Reuses cached `activeBroadcastId` and `boundStreamId`, updates title/description/category/privacy via a single `50`-unit `PUT /youtube/v3/videos?part=snippet,status` call, and only invokes `thumbnails.set` (`50` units) when the SHA-256 hash of the normalized `1280×720` JPEG thumbnail changes.
+  - **10,000 Units/Day Default Quota:** Allows **65 to 95+ metadata & thumbnail syncs per day** per Google Cloud project.
+- **Guaranteed Custom 16:9 Thumbnail Persistence:**
+  - Client-side [`normalizeThumbnailDataUrl`](src/lib/thumbnail.ts) center-crops/scales any selected `.jpg`, `.png`, or `.webp` image onto a `1280×720` (16:9) canvas and encodes it as a JPEG strictly under YouTube's `2 MB` API limit.
+  - When FFmpeg starts streaming, [`reapplyYouTubeThumbnailWhenLive`](electron/platforms/youtube-api.ts) re-applies the thumbnail at `+8s` and `+22s` so YouTube Studio's live video frame extractor never overwrites your custom key art.
+
+---
+
+## FFmpeg Broadcast Engine & Resilience Features
+
+Implemented in [`electron/ffmpegEngine.ts`](electron/ffmpegEngine.ts) and [`electron/telemetryParser.ts`](electron/telemetryParser.ts):
+
+- **Automatic Zero-CPU Direct Stream Copy (`-c:v copy`) for Long H.264 Videos (`> 2 min`):**
+  - Prevents software `libx264` re-encoding bottlenecks on long 1080p60/1080p30 OBS recordings so streams run at rock-solid `1.0x` real-time speed with near-zero CPU load.
+- **Synchronized `pipe:3` Confidence Monitor + `tpad` Buffer Guard (`<= 2 min` clips):**
+  - Extracts `320×180` MJPEG preview frames at `2 FPS` over `pipe:3` while keeping `Output #0` (RTMP tee muxer) and `Output #1` (`pipe:3`) header-synchronized with zero frame-burst stalls.
+- **Smart Multi-Track OBS Audio Selection:**
+  - Inspects all audio streams via `ffprobe` and automatically selects **Track 0 (`Stream #0:1`, OBS Master Mix)** whenever it carries active audio (`>= 48 kbps`).
+- **Automatic RTMP Broken-Pipe Recovery (`code 224`):**
+  - Detects transient Wi-Fi or ingest socket disconnects (`Broken pipe` / `code 224`) and automatically reconnects within `1.5s` (up to 5 attempts), seeking (`-ss`) to the exact elapsed second where the stream was interrupted.
 
 ---
 
@@ -50,64 +124,114 @@ LocalStreamer is organized around a collapsible left navigation sidebar ([`Studi
 
 ```mermaid
 flowchart LR
-    subgraph UI["React 19 + Tailwind 4 Modular Studio"]
-        SB["Collapsible Sidebar\n(5 Studio Workspaces)"]
-        ST["Studio Control Deck\n(Live Canvas + VU + RTT)"]
-        BH["Broadcast Hub\n(Metadata + Presets + Thumbnails)"]
-        IN["Integrations Hub\n(YouTube / Twitch / RTMP)"]
-        AN["Analytics & Settings\n(HW Accel + Loudnorm)"]
+    subgraph UI["YouTube Studio Production UI (React 19 + Tailwind 4)"]
+        HD["56px Global Header\n(Search + Create + Go Live + Avatar)"]
+        SB["256px/72px Navigation Drawer\n(112px Channel Card + 6 Routes)"]
+        CR["Live Control Room\n(16:9 Monitor + VU Meter + Sub-Tabs)"]
+        DT["72px-Row Content Data Table\n(100x56 Thumbnails + Hover Toolbar)"]
+        AN["Analytics & KPI Cards\n(28px Metrics + Audit Table)"]
     end
 
-    subgraph Main["Electron Main Process & Local Engine"]
-        OA["Loopback OAuth Server\n(127.0.0.1:8989 + safeStorage)"]
-        PF["Pre-Flight Sync Hook\n(YouTube v3 + Twitch Helix)"]
-        ENG["FFmpeg Broadcast Engine\n(Buffer Guard + BRB Slate + Preview)"]
+    subgraph Main["Electron Main Process & Local Broadcast Engine"]
+        OA["3-Path OAuth 2.0 Vault\n(127.0.0.1:8989 + safeStorage)"]
+        PF["Quota-Optimized Pre-Flight Sync\n(YouTube v3 + Twitch Helix + SHA-256 Thumb Cache)"]
+        ENG["FFmpeg Multi-Stream Engine\n(-c:v copy + pipe:3 Monitor + Auto-Reconnect)"]
         STG["Local State & Session Store"]
     end
 
-    subgraph Out["Multi-Target Live Ingests"]
-        YT["YouTube Live"]
-        TW["Twitch"]
+    subgraph Out["Live RTMP / RTMPS Ingest Endpoints"]
+        YT["YouTube Live\n(rtmp://a.rtmp.youtube.com/live2)"]
+        TW["Twitch Ingest"]
         KK["Kick (RTMPS)"]
         CU["Custom RTMP/S"]
     end
 
-    SB --> ST & BH & IN & AN
-    IN <--> OA
-    BH <--> PF
-    ST <--> ENG
+    HD & SB --> CR & DT & AN
+    CR <--> OA & PF & ENG
+    DT <--> ENG
     AN <--> STG
     ENG -->|"-f tee [f=flv:onfail=ignore]"| YT & TW & KK & CU
 ```
 
 ---
 
-## Getting Started
+## Steam Deck & Linux Desktop Auto-Build Shortcut
+
+On **SteamOS (Steam Deck)** and Linux desktops, LocalStreamer includes an automated build-and-launch script ([`scripts/launch-deck.sh`](scripts/launch-deck.sh)) and desktop shortcut (`/home/deck/Desktop/LocalStreamer.desktop`):
+
+- **Double-Click Desktop Launch:** Double-clicking **LocalStreamer Studio** on your Steam Deck Desktop displays a system notification, compiles the latest renderer and Electron TypeScript bundle in **~3 seconds** (`npm run build`), and launches the production Electron app directly.
+- **Terminal Launch Commands:**
+  ```bash
+  # Build latest changes (~3s) and launch production app
+  npm run launch:deck
+
+  # Launch already-compiled production bundle immediately
+  npm start
+  ```
+
+---
+
+## Getting Started & Commands
 
 ### 1. Clone & Install
-
 ```bash
 git clone https://github.com/aeskafi/local-streamer.git
 cd local-streamer
 npm install
 ```
 
-### 2. Run in Development Mode
-
+### 2. Development, Testing & Production Packaging
 ```bash
+# Start Vite HMR dev server + Electron
 npm run dev
-```
 
-### 3. Type-Check, Test & Build Native Packages
-
-```bash
+# Run TypeScript checks (Renderer + Electron Main) and Vitest suite
 npm run typecheck
 npm test
 
-# Build cross-platform desktop installers
+# Build production bundle (dist/ + dist-electron/)
+npm run build
+
+# Package standalone OS installers (AppImage/deb, macOS dmg, Windows NSIS)
 npm run build:linux
 npm run build:mac
 npm run build:win
+```
+
+---
+
+## Project Structure
+
+```text
+local-streamer/
+├── electron/
+│   ├── auth/oauthServer.ts          # Local HTTP loopback OAuth 2.0 listener (127.0.0.1:8989) & token vault
+│   ├── platforms/youtube-api.ts     # Quota-optimized YouTube Data API v3 sync & live thumbnail re-application
+│   ├── platforms/twitch-api.ts      # Twitch Helix channel metadata, category search & stream key discovery
+│   ├── ffmpegEngine.ts              # FFmpeg process manager, -c:v copy optimizer, pipe:3 & auto-reconnect
+│   ├── telemetryParser.ts           # FFmpeg CLI builder, progress parser & real-time audio astats parser
+│   ├── preFlightSync.ts             # Atomic Pre-Flight orchestrator before FFmpeg execution
+│   ├── storage.ts                   # Persistent JSON state & session history store
+│   └── main.ts                      # Electron main process, IPC handlers, native dialogs & system tray
+├── src/
+│   ├── components/
+│   │   ├── SystemHeader.tsx         # 56px YouTube Studio top bar (search, Create menu, Go Live, avatar)
+│   │   ├── StudioSidebar.tsx        # 256px/72px collapsible drawer with 112x112px channel identity card
+│   │   ├── PlaylistManager.tsx      # 72px-row YouTube Studio content table with 100x56px thumbnails
+│   │   ├── ChannelConnectWizardModal.tsx # 3-path guided OAuth 2.0 channel connection modal
+│   │   ├── BottomActionBar.tsx      # Persistent broadcast status bar & confirmation modals
+│   │   └── hud/                     # LivePreviewCanvas (pipe:3 2fps MJPEG) & AudioVUMeter (stereo dBFS)
+│   ├── views/
+│   │   ├── LiveControlRoomView.tsx  # Main YouTube Studio Live Control Room workspace
+│   │   ├── BroadcastHubView.tsx     # Subtitles & universal metadata preset hub
+│   │   ├── IntegrationsView.tsx     # Stream keys & OAuth 2.0 account vault
+│   │   ├── AnalyticsView.tsx        # 28px KPI cards, throughput charts & 72px-row session audit table
+│   │   └── SettingsView.tsx         # Hardware acceleration, EBU R128 loudnorm & BRB slate settings
+│   ├── lib/thumbnail.ts             # Client-side 1280x720 (16:9) JPEG <2MB thumbnail normalizer
+│   └── index.css                    # YouTube Studio Dark/Light design tokens & typography scale
+└── scripts/
+    ├── launch-deck.sh               # Steam Deck auto-build (~3s) & launch script
+    └── run-electron.cjs             # Production Electron launcher with benign Linux log filtering
 ```
 
 ---
