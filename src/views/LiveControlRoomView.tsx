@@ -429,11 +429,113 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
   const errLogCount = logs.filter((l) => l.level === 'warn' || l.level === 'error').length;
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-[#090b10] font-sans">
+    <div className="h-full flex flex-col overflow-hidden yt-canvas font-sans">
+      {/* =====================================================================
+          TOP VIEW HEADER: Page Title (20px/24px/600) + Contextual Sub-Tabs (48px height, 2px active bar)
+          ===================================================================== */}
+      <div className="border-b border-[var(--yt-border)] bg-[var(--yt-bg-surface)] px-[32px] pt-[18px] shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-2">
+          <div>
+            <h1 className="yt-title-page">
+              {controlRoomTab === 'media-queue'
+                ? 'Channel content'
+                : controlRoomTab === 'stream-health'
+                  ? 'Stream health & diagnostics'
+                  : 'Channel dashboard — Live Control Room'}
+            </h1>
+            <p className="yt-text-secondary mt-0.5">
+              {metadata.title || 'Untitled Broadcast'} • {ytCategoryName}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {metadata.activeBroadcastId && (
+              <div className="hidden xl:flex items-center gap-1.5 yt-badge text-[#2BA640] bg-[#2BA640]/10 border border-[#2BA640]/30 px-3 py-1.5 rounded-full">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#2BA640]" />
+                <span>Broadcast ID: {metadata.activeBroadcastId}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onSelectControlRoomTab('stream-details')}
+              className="yt-btn-secondary !text-[13px]"
+            >
+              <Edit3 className="w-4 h-4 text-[#3EA6FF]" />
+              <span>Edit details</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={handleManualSync}
+              className="yt-btn-primary bg-[#3EA6FF] hover:bg-[#3EA6FF]/90 text-[#0D0D0D] !text-[13px] disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Syncing...' : 'Sync metadata'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!isLive}
+              onClick={() => onToggleBrbSlate(!brbActive)}
+              className={`yt-btn-secondary !text-[13px] disabled:opacity-40 disabled:cursor-not-allowed ${
+                brbActive ? '!bg-[#FF0000] !text-white !border-[#FF0000]' : ''
+              }`}
+              title="Emergency BRB Intermission Slate"
+            >
+              <AlertOctagon className="w-4 h-4 text-[#FF0000]" />
+              <span className="hidden xl:inline">{brbActive ? 'Resume Live' : 'BRB Slate'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Contextual Horizontal Sub-Tabs (Underline style, active bar height: 2px, padding: 0 16px, height: 48px) */}
+        <div className="flex items-center gap-1 -mb-px overflow-x-auto">
+          {(
+            [
+              {
+                id: 'stream-details',
+                label: 'Stream',
+              },
+              {
+                id: 'media-queue',
+                label: `Live & Uploads (${playlist.length})`,
+              },
+              {
+                id: 'stream-settings',
+                label: 'Stream settings',
+              },
+              {
+                id: 'stream-health',
+                label: `Stream health & logs (${logs.length})`,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = controlRoomTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onSelectControlRoomTab(tab.id)}
+                className={`h-[48px] px-[16px] border-b-2 text-[14px] leading-[20px] font-medium transition-colors cursor-pointer shrink-0 ${
+                  active
+                    ? 'border-[#3EA6FF] text-[#3EA6FF]'
+                    : 'border-transparent text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
+                }`}
+                style={{ height: 48 }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* =====================================================================
           UPPER DECK: YOUTUBE STUDIO LIVE CONTROL ROOM MONITOR & SUMMARY CARD
           ===================================================================== */}
-      <div className="border-b border-zinc-800/90 bg-[#0c0f17] px-5 py-3.5 shrink-0">
+      <div className="border-b border-[var(--yt-border)] bg-[var(--yt-bg-canvas)] px-[32px] py-4 shrink-0">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           {/* Left 4 Cols: 16:9 Live Video Preview Monitor + Timecode Bar */}
           <div className="lg:col-span-4 flex flex-col justify-between gap-2">
@@ -449,140 +551,92 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
               brbSlateSubtitle={brbSlateSubtitle}
             />
 
-            <div className="px-3 py-1.5 rounded-lg bg-zinc-950/90 border border-zinc-800/90 flex items-center justify-between font-mono text-[11px]">
+            <div className="px-3 py-1.5 rounded-[4px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] flex items-center justify-between font-mono text-[11px]">
               <div className="flex items-center gap-2">
-                <span className="text-zinc-400">TIMECODE:</span>
-                <span className="text-emerald-300 font-bold">{telemetry.outTimeFormatted}</span>
-                <span className="text-zinc-600">/</span>
-                <span className="text-zinc-400">
+                <span className="text-[var(--yt-text-secondary)]">TIMECODE:</span>
+                <span className="text-[#2BA640] font-bold">{telemetry.outTimeFormatted}</span>
+                <span className="text-[var(--yt-text-secondary)]">/</span>
+                <span className="text-[var(--yt-text-secondary)]">
                   {formatTotalSeconds(telemetry.totalDurationSec)}
                 </span>
               </div>
-              <span className="text-sky-300 font-bold">
+              <span className="text-[#3EA6FF] font-bold">
                 {telemetry.progressPercent.toFixed(1)}%
               </span>
             </div>
           </div>
 
           {/* Right 8 Cols: YouTube Studio Stream Metadata Summary & Real-Time Mini HUD */}
-          <div className="lg:col-span-8 flex flex-col justify-between bg-zinc-900/50 border border-zinc-800/90 rounded-xl p-4 gap-3">
-            {/* Top Row: Stream Title, Category, Privacy, Latency & Edit/Sync Actions */}
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/80 pb-3">
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-400">
-                    TITLE
-                  </span>
-                  <h2 className="text-sm font-semibold text-zinc-100 truncate">
-                    {metadata.title || 'Untitled Broadcast'}
-                  </h2>
+          <div className="lg:col-span-8 flex flex-col justify-between bg-[var(--yt-bg-surface)] border border-[var(--yt-border-card)] rounded-[8px] p-5 gap-3">
+            {/* Top Row: Stream Title, Category, Privacy, Latency */}
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--yt-border)] pb-3">
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <div className="yt-text-secondary">Title</div>
+                    <div className="text-[14px] font-medium text-[var(--yt-text-primary)] truncate mt-0.5">
+                      {metadata.title || 'Untitled Broadcast'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="yt-text-secondary">Category</div>
+                    <div className="text-[13px] text-[var(--yt-text-primary)] truncate mt-0.5">
+                      {ytCategoryName} / {metadata.twitchCategoryName || 'Gaming'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="yt-text-secondary">Privacy &amp; Latency</div>
+                    <div className="flex items-center gap-2 text-[13px] text-[var(--yt-text-primary)] capitalize mt-0.5">
+                      {metadata.visibility === 'private' ? (
+                        <Lock className="w-3.5 h-3.5 text-[var(--yt-text-secondary)]" />
+                      ) : (
+                        <Globe className="w-3.5 h-3.5 text-[#2BA640]" />
+                      )}
+                      <span>{metadata.visibility}</span>
+                      <span className="text-[var(--yt-text-secondary)]">•</span>
+                      <span className="text-[#3EA6FF] text-[12px]">
+                        {latencyPreference === 'ultraLow'
+                          ? 'Ultra-low'
+                          : latencyPreference === 'low'
+                            ? 'Low latency'
+                            : 'Normal latency'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-300">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800">
-                    <Youtube className="w-3.5 h-3.5 text-rose-400" />
-                    <span>{ytCategoryName}</span>
-                  </span>
-
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800">
-                    <Tv className="w-3.5 h-3.5 text-purple-400" />
-                    <span>{metadata.twitchCategoryName || 'Science & Technology'}</span>
-                  </span>
-
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 uppercase font-mono text-[11px]">
-                    {metadata.visibility === 'private' ? (
-                      <Lock className="w-3 h-3 text-amber-400" />
-                    ) : (
-                      <Globe className="w-3 h-3 text-emerald-400" />
-                    )}
-                    <span>{metadata.visibility}</span>
-                  </span>
-
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 font-mono text-[11px] text-sky-300">
-                    <Zap className="w-3 h-3 text-sky-400" />
-                    <span>
-                      {latencyPreference === 'ultraLow'
-                        ? 'Ultra-low latency'
-                        : latencyPreference === 'low'
-                          ? 'Low latency'
-                          : 'Normal latency'}
-                    </span>
-                  </span>
-
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 font-mono text-[11px] text-emerald-300">
-                    <span>{bufferGuard ? 'TRANSCODE + PAD' : 'PURE -c:v copy'}</span>
-                  </span>
-                </div>
-              </div>
-
-              {/* Action Buttons: Edit Details & Push Metadata */}
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onSelectControlRoomTab('stream-details')}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700/80 text-xs font-medium text-zinc-100 transition-colors cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Edit Details</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isSyncing}
-                  onClick={handleManualSync}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-semibold text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                  <span>{isSyncing ? 'Syncing...' : 'Sync API Metadata'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!isLive}
-                  onClick={() => onToggleBrbSlate(!brbActive)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                    brbActive
-                      ? 'bg-amber-500 text-zinc-950 border-amber-400 animate-pulse'
-                      : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/40'
-                  }`}
-                  title="Emergency BRB Intermission Slate"
-                >
-                  <AlertOctagon className="w-3.5 h-3.5" />
-                  <span className="hidden xl:inline">{brbActive ? 'Resume' : 'BRB Slate'}</span>
-                </button>
               </div>
             </div>
 
             {/* Bottom Row: Compact Telemetry Strip + Dual-Channel Audio VU Meter */}
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-center">
-              <div className="xl:col-span-6 grid grid-cols-4 gap-2 font-mono">
-                <div className="p-2 rounded-lg bg-zinc-950/90 border border-zinc-800/90">
-                  <div className="text-[10px] text-zinc-400">BITRATE</div>
-                  <div className="text-sm font-bold text-emerald-300">
+              <div className="xl:col-span-6 grid grid-cols-4 gap-2">
+                <div className="p-2.5 rounded-[6px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
+                  <div className="yt-text-secondary">Bitrate</div>
+                  <div className="text-[16px] font-semibold text-[#2BA640] font-mono mt-0.5">
                     {telemetry.bitrateKbps.toFixed(0)}{' '}
-                    <span className="text-[10px] font-normal text-zinc-400">kbps</span>
+                    <span className="text-[11px] font-normal text-[var(--yt-text-secondary)]">kbps</span>
                   </div>
                 </div>
 
-                <div className="p-2 rounded-lg bg-zinc-950/90 border border-zinc-800/90">
-                  <div className="text-[10px] text-zinc-400">FPS</div>
-                  <div className="text-sm font-bold text-sky-300">
+                <div className="p-2.5 rounded-[6px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
+                  <div className="yt-text-secondary">FPS</div>
+                  <div className="text-[16px] font-semibold text-[#3EA6FF] font-mono mt-0.5">
                     {telemetry.fps.toFixed(1)}
                   </div>
                 </div>
 
-                <div className="p-2 rounded-lg bg-zinc-950/90 border border-zinc-800/90">
-                  <div className="text-[10px] text-zinc-400">SPEED</div>
-                  <div className="text-sm font-bold text-purple-300">
+                <div className="p-2.5 rounded-[6px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
+                  <div className="yt-text-secondary">Speed</div>
+                  <div className="text-[16px] font-semibold text-[var(--yt-text-primary)] font-mono mt-0.5">
                     {telemetry.speed.toFixed(2)}x
                   </div>
                 </div>
 
-                <div className="p-2 rounded-lg bg-zinc-950/90 border border-zinc-800/90">
-                  <div className="text-[10px] text-zinc-400">DROPPED</div>
+                <div className="p-2.5 rounded-[6px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
+                  <div className="yt-text-secondary">Dropped</div>
                   <div
-                    className={`text-sm font-bold ${
-                      telemetry.droppedFrames > 0 ? 'text-rose-400' : 'text-zinc-200'
+                    className={`text-[16px] font-semibold font-mono mt-0.5 ${
+                      telemetry.droppedFrames > 0 ? 'text-[#CC0000]' : 'text-[var(--yt-text-primary)]'
                     }`}
                   >
                     {telemetry.droppedFrames}
@@ -604,74 +658,9 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
       </div>
 
       {/* =====================================================================
-          YOUTUBE STUDIO SUB-TABS NAVIGATION BAR (4 TABS)
+          MAIN WORK AREA (padding: 24px 32px)
           ===================================================================== */}
-      <div className="border-b border-zinc-800/90 bg-[#0b0e14] px-5 flex items-center justify-between shrink-0 overflow-x-auto">
-        <div className="flex items-center gap-1">
-          {(
-            [
-              {
-                id: 'stream-details',
-                label: 'Stream Details',
-                subtitle: 'Metadata & 16:9 Thumbnail',
-                icon: Sliders,
-              },
-              {
-                id: 'stream-settings',
-                label: 'Stream Settings & RTMP Ingestion',
-                subtitle: 'Keys, Latency & OAuth',
-                icon: KeyRound,
-              },
-              {
-                id: 'media-queue',
-                label: 'Media Queue & Asset Manager',
-                subtitle: `${playlist.length} videos • ${playlistMode.toUpperCase()}`,
-                icon: Film,
-              },
-              {
-                id: 'stream-health',
-                label: 'Stream Health & Real-time Telemetry',
-                subtitle: `VU Meter & Logs (${logs.length})`,
-                icon: Activity,
-              },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const active = controlRoomTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onSelectControlRoomTab(tab.id)}
-                className={`px-4 py-3 border-b-2 flex items-center gap-2.5 text-left transition-all cursor-pointer shrink-0 ${
-                  active
-                    ? 'border-emerald-400 text-zinc-100 bg-zinc-900/50'
-                    : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/25'
-                }`}
-              >
-                <Icon className={`w-4 h-4 ${active ? 'text-emerald-400' : 'text-zinc-400'}`} />
-                <div>
-                  <div className="text-xs font-semibold tracking-tight">{tab.label}</div>
-                  <div className="text-[10px] text-zinc-400 font-mono">{tab.subtitle}</div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Active Broadcast ID Indicator if created */}
-        {metadata.activeBroadcastId && (
-          <div className="hidden xl:flex items-center gap-2 text-xs font-mono text-emerald-300 bg-emerald-950/40 border border-emerald-500/30 px-2.5 py-1 rounded-md">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            <span>YouTube Broadcast ID: {metadata.activeBroadcastId}</span>
-          </div>
-        )}
-      </div>
-
-      {/* =====================================================================
-          TAB CONTENT AREA
-          ===================================================================== */}
-      <div className="flex-1 overflow-y-auto p-5 min-h-0">
+      <div className="flex-1 overflow-y-auto px-[32px] py-[24px] min-h-0">
         {/* -------------------------------------------------------------------
             TAB 1: STREAM DETAILS (Metadata & Assets — YouTube Studio Style)
             ------------------------------------------------------------------- */}
@@ -1760,13 +1749,14 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
             TAB 3: MEDIA QUEUE & ASSET MANAGER
             ------------------------------------------------------------------- */}
         {controlRoomTab === 'media-queue' && (
-          <div className="max-w-6xl mx-auto">
+          <div className="max-w-7xl mx-auto">
             <PlaylistManager
               playlist={playlist}
               playlistMode={playlistMode}
               bufferGuard={bufferGuard}
               telemetry={telemetry}
               isProbing={isProbing}
+              visibility={metadata.visibility}
               onAddViaDialog={onAddViaDialog}
               onDropFiles={onDropFiles}
               onAddByPath={onAddByPath}
@@ -1774,6 +1764,8 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
               onRemove={onRemove}
               onChangeMode={onChangeMode}
               onToggleBufferGuard={onToggleBufferGuard}
+              onEditStreamDetails={() => onSelectControlRoomTab('stream-details')}
+              onOpenLogs={() => onSelectControlRoomTab('stream-health')}
             />
           </div>
         )}

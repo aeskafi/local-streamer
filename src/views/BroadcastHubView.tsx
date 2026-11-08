@@ -179,17 +179,17 @@ export const BroadcastHubView: React.FC<BroadcastHubViewProps> = ({
   const twLimitExceeded = titleLen > 140;
 
   return (
-    <div className="h-full overflow-y-auto p-5 space-y-5 font-sans">
-      {/* Top Header & Template Preset Engine Bar */}
-      <div className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+    <div className="h-full overflow-y-auto px-[32px] py-[24px] space-y-6 yt-canvas font-sans">
+      {/* Top View Header & Template Preset Engine Bar */}
+      <div className="border-b border-[var(--yt-border)] pb-4 flex flex-wrap items-center justify-between gap-4">
         <div className="max-w-3xl">
           <div className="flex items-center gap-2.5">
-            <Sparkles className="w-4 h-4 text-emerald-400" />
-            <h1 className="text-base font-semibold tracking-tight text-zinc-100">
-              Broadcast Hub — Universal & Per-Platform Metadata Control
+            <Sparkles className="w-5 h-5 text-[#3EA6FF]" />
+            <h1 className="yt-title-page">
+              Subtitles &amp; Broadcast Metadata Hub
             </h1>
           </div>
-          <p className="text-[13px] text-zinc-300 mt-1.5 leading-relaxed">
+          <p className="yt-text-secondary mt-1">
             Configure stream titles, Markdown descriptions, custom 16:9 thumbnails, and platform
             categories. Pushes live to YouTube Data API v3 and Twitch Helix during the Pre-Flight hook.
           </p>

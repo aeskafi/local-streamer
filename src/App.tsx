@@ -86,9 +86,9 @@ export const App: React.FC = () => {
   return (
     <div
       data-theme={theme}
-      className="h-screen w-screen flex flex-col bg-[#090b10] text-zinc-100 overflow-hidden transition-colors"
+      className="h-screen w-screen flex flex-col yt-canvas overflow-hidden transition-colors"
     >
-      {/* Top YouTube Studio Live Control Room Header & Persistent Global Action Bar */}
+      {/* Top YouTube Studio Global App Header (56px fixed height) */}
       <SystemHeader
         theme={theme}
         onToggleTheme={toggleTheme}
@@ -100,6 +100,14 @@ export const App: React.FC = () => {
         playlist={playlist}
         onStartBroadcast={startBroadcast}
         onStopBroadcast={stopBroadcast}
+        onToggleSidebar={() => setIsSidebarCollapsed((v) => !v)}
+        onAddLocalVideos={addFilesViaDialog}
+        onNavigateTab={(tab, subTab) => {
+          setActiveTab(tab);
+          if (subTab) {
+            setControlRoomTab(subTab);
+          }
+        }}
         onOpenChannelSettings={() =>
           setConnectWizard({
             open: true,
@@ -112,19 +120,31 @@ export const App: React.FC = () => {
         }
       />
 
-      {/* Middle Studio Layout: Left Collapsible Sidebar + Active Workspace View */}
+      {/* Middle Studio Layout: Left Collapsible Navigation Drawer (256px / 72px) + Main Work Area */}
       <div className="flex-1 flex overflow-hidden min-h-0">
         <StudioSidebar
           activeTab={activeTab}
+          controlRoomTab={controlRoomTab}
           collapsed={isSidebarCollapsed}
           telemetry={telemetry}
           accounts={accounts}
           sessionCount={sessionHistory.length}
           onSelectTab={setActiveTab}
+          onSelectControlRoomTab={setControlRoomTab}
           onToggleCollapse={() => setIsSidebarCollapsed((v) => !v)}
+          onOpenChannelSettings={() =>
+            setConnectWizard({
+              open: true,
+              provider: accounts.youtube?.connected
+                ? 'youtube'
+                : accounts.twitch?.connected
+                  ? 'twitch'
+                  : 'youtube',
+            })
+          }
         />
 
-        <div className="flex-1 overflow-hidden min-h-0">
+        <main className="flex-1 overflow-hidden min-h-0 yt-canvas">
           {activeTab === 'studio' && (
             <LiveControlRoomView
               controlRoomTab={controlRoomTab}
@@ -223,7 +243,7 @@ export const App: React.FC = () => {
               onUpdateSettings={updateSettings}
             />
           )}
-        </div>
+        </main>
       </div>
 
       {/* 3-Path Guided Channel Connection Wizard Modal */}

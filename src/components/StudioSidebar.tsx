@@ -1,17 +1,17 @@
 import React from 'react';
 import {
   BarChart3,
-  ChevronLeft,
-  ChevronRight,
+  Film,
   KeyRound,
   LayoutDashboard,
-  Radio,
-  Settings2,
-  ShieldCheck,
-  Sliders,
+  MessageSquareText,
+  Settings,
+  Subtitles,
+  Youtube,
 } from 'lucide-react';
 import {
   ConnectedAccount,
+  ControlRoomTab,
   OAuthProvider,
   StudioNavTab,
   TelemetrySnapshot,
@@ -19,190 +19,271 @@ import {
 
 interface StudioSidebarProps {
   activeTab: StudioNavTab;
+  controlRoomTab?: ControlRoomTab;
   collapsed: boolean;
   telemetry: TelemetrySnapshot;
   accounts: Record<OAuthProvider, ConnectedAccount>;
   sessionCount: number;
   onSelectTab: (tab: StudioNavTab) => void;
+  onSelectControlRoomTab?: (tab: ControlRoomTab) => void;
   onToggleCollapse: () => void;
+  onOpenChannelSettings?: () => void;
 }
 
-interface NavItemConfig {
-  id: StudioNavTab;
+interface StudioDrawerItem {
+  id: string;
   label: string;
-  shortLabel: string;
-  description: string;
   icon: React.ComponentType<{ className?: string }>;
+  isActive: boolean;
   badge?: string | number;
-  badgeColor?: string;
+  onClick: () => void;
 }
 
 export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   activeTab,
+  controlRoomTab = 'stream-details',
   collapsed,
   telemetry,
   accounts,
   sessionCount,
   onSelectTab,
-  onToggleCollapse,
+  onSelectControlRoomTab,
+  onOpenChannelSettings,
 }) => {
   const isLive = telemetry.state === 'live' || telemetry.state === 'starting';
-  const connectedCount =
-    (accounts.youtube?.connected ? 1 : 0) + (accounts.twitch?.connected ? 1 : 0);
+  const ytAcc = accounts?.youtube;
+  const twAcc = accounts?.twitch;
+  const primaryAccount = ytAcc?.connected ? ytAcc : twAcc?.connected ? twAcc : null;
 
-  const navItems: NavItemConfig[] = [
+  const navItems: StudioDrawerItem[] = [
     {
-      id: 'studio',
-      label: 'Studio Control',
-      shortLabel: 'Studio',
-      description: 'Queue, HUD & Live Pipe',
+      id: 'dashboard',
+      label: 'Dashboard',
       icon: LayoutDashboard,
+      isActive: activeTab === 'studio' && controlRoomTab !== 'media-queue',
       badge: isLive ? 'LIVE' : undefined,
-      badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 animate-pulse',
+      onClick: () => {
+        onSelectTab('studio');
+        if (controlRoomTab === 'media-queue') {
+          onSelectControlRoomTab?.('stream-details');
+        }
+      },
     },
     {
-      id: 'broadcast-hub',
-      label: 'Broadcast Hub',
-      shortLabel: 'Metadata',
-      description: 'Titles, Tags & Thumbnails',
-      icon: Sliders,
-      badge: 'SYNC',
-      badgeColor: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40',
-    },
-    {
-      id: 'integrations',
-      label: 'Integrations',
-      shortLabel: 'OAuth',
-      description: 'YouTube, Twitch & Keys',
-      icon: KeyRound,
-      badge: `${connectedCount}/2`,
-      badgeColor:
-        connectedCount > 0
-          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-          : 'bg-slate-800 text-slate-400 border-slate-700',
+      id: 'content',
+      label: 'Content',
+      icon: Film,
+      isActive:
+        (activeTab === 'studio' && controlRoomTab === 'media-queue') ||
+        activeTab === 'broadcast-hub',
+      onClick: () => {
+        onSelectTab('studio');
+        onSelectControlRoomTab?.('media-queue');
+      },
     },
     {
       id: 'analytics',
-      label: 'Analytics & Logs',
-      shortLabel: 'Analytics',
-      description: 'Uptime, Bandwidth & History',
+      label: 'Analytics',
       icon: BarChart3,
-      badge: sessionCount,
-      badgeColor: 'bg-purple-500/15 text-purple-300 border-purple-500/40',
+      isActive: activeTab === 'analytics',
+      badge: sessionCount > 0 ? sessionCount : undefined,
+      onClick: () => onSelectTab('analytics'),
     },
     {
-      id: 'settings',
-      label: 'Engine Settings',
-      shortLabel: 'Settings',
-      description: 'HW Accel, Audio & BRB Slate',
-      icon: Settings2,
+      id: 'comments',
+      label: 'Comments & Logs',
+      icon: MessageSquareText,
+      isActive: activeTab === 'studio' && controlRoomTab === 'stream-health',
+      onClick: () => {
+        onSelectTab('studio');
+        onSelectControlRoomTab?.('stream-health');
+      },
+    },
+    {
+      id: 'subtitles',
+      label: 'Subtitles & Metadata',
+      icon: Subtitles,
+      isActive: activeTab === 'broadcast-hub',
+      onClick: () => onSelectTab('broadcast-hub'),
+    },
+    {
+      id: 'integrations',
+      label: 'Stream Keys & OAuth',
+      icon: KeyRound,
+      isActive: activeTab === 'integrations',
+      onClick: () => onSelectTab('integrations'),
     },
   ];
 
   return (
     <aside
       className={`${
-        collapsed ? 'w-16' : 'w-60'
-      } shrink-0 h-full bg-[#0b0e15] border-r border-slate-800/90 flex flex-col justify-between font-mono transition-all duration-200 select-none`}
+        collapsed ? 'w-[72px]' : 'w-[256px]'
+      } shrink-0 h-full yt-sidebar-surface flex flex-col justify-between transition-all duration-150 select-none overflow-y-auto overflow-x-hidden`}
+      style={{ width: collapsed ? 72 : 256 }}
     >
-      {/* Top Navigation List */}
-      <div className="p-2.5 space-y-1.5">
-        <div className="flex items-center justify-between px-2 py-1.5 mb-1">
-          {!collapsed && (
-            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
-              STUDIO WORKSPACE
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            className="p-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer ml-auto"
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          >
-            {collapsed ? (
-              <ChevronRight className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronLeft className="w-3.5 h-3.5" />
-            )}
-          </button>
-        </div>
-
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
+      {/* =====================================================================
+          TOP: CHANNEL IDENTITY CARD + NAVIGATION GROUPS
+          ===================================================================== */}
+      <div className="flex flex-col">
+        {/* Channel Identity Card (Expanded: 112x112px circle centered, 15px bold name, 12px secondary handle) */}
+        {!collapsed ? (
+          <div className="pt-6 pb-4 px-4 flex flex-col items-center text-center border-b border-[var(--yt-border)]">
             <button
-              key={item.id}
               type="button"
-              onClick={() => onSelectTab(item.id)}
-              title={collapsed ? `${item.label} — ${item.description}` : undefined}
-              className={`w-full flex items-center gap-3 px-2.5 py-2.5 rounded-lg border text-left transition cursor-pointer ${
-                active
-                  ? 'bg-emerald-500/12 border-emerald-500/50 text-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.08)]'
-                  : 'bg-slate-900/40 hover:bg-slate-900 border-transparent hover:border-slate-800 text-slate-400 hover:text-slate-200'
-              }`}
+              onClick={onOpenChannelSettings}
+              title="Click to switch or link YouTube / Twitch channel"
+              className="w-[112px] h-[112px] rounded-full overflow-hidden border border-[var(--yt-border)] bg-[var(--yt-bg-canvas)] flex items-center justify-center relative group cursor-pointer mb-3 shadow-sm"
+              style={{ width: 112, height: 112 }}
             >
-              <div
-                className={`p-1.5 rounded-md shrink-0 ${
-                  active
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-slate-900 text-slate-400'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-              </div>
-
-              {!collapsed && (
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold truncate">{item.label}</span>
-                    {item.badge !== undefined && (
-                      <span
-                        className={`text-[9px] px-1.5 py-0.5 rounded border font-semibold ${
-                          item.badgeColor || 'bg-slate-800 text-slate-300 border-slate-700'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[10px] text-slate-500 truncate mt-0.5">{item.description}</p>
+              {primaryAccount?.avatarUrl ? (
+                <img
+                  src={primaryAccount.avatarUrl}
+                  alt={primaryAccount.displayName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center text-[var(--yt-text-secondary)]">
+                  <Youtube className="w-10 h-10 text-[#FF0000]" />
                 </div>
               )}
+              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[11px] font-medium text-white px-2">
+                Switch Channel
+              </div>
             </button>
-          );
-        })}
-      </div>
 
-      {/* Bottom Security & Offline Mode Status Footer */}
-      <div className="p-2.5 border-t border-slate-800/80 space-y-2">
-        {!collapsed ? (
-          <div className="p-2.5 rounded-lg bg-slate-950/90 border border-slate-800/90 space-y-1.5">
-            <div className="flex items-center justify-between text-[10px]">
-              <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>OS KEYCHAIN</span>
-              </span>
-              <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/30 text-emerald-300 text-[9px]">
-                ENCRYPTED
-              </span>
+            <div className="text-[12px] font-medium text-[var(--yt-text-secondary)]">
+              Your channel
             </div>
-            <div className="flex items-center justify-between text-[10px] text-slate-400">
-              <span className="flex items-center gap-1">
-                <Radio className="w-3 h-3 text-cyan-400" />
-                <span>100% Local Engine</span>
-              </span>
-              <span className="text-slate-500">v2.0 Studio</span>
+            <div className="text-[15px] leading-[20px] font-bold text-[var(--yt-text-primary)] truncate max-w-[216px] mt-0.5">
+              {primaryAccount ? primaryAccount.displayName : 'LocalStreamer Studio'}
+            </div>
+            <div className="text-[12px] leading-[16px] text-[var(--yt-text-secondary)] truncate max-w-[216px] mt-0.5">
+              {primaryAccount
+                ? `${primaryAccount.handle} • ${primaryAccount.subscriberOrFollowerCount}`
+                : 'Click avatar to link OAuth 2.0'}
             </div>
           </div>
         ) : (
-          <div
-            className="flex items-center justify-center py-2 text-emerald-400"
-            title="OS Keychain Encrypted • 100% Local Engine"
-          >
-            <ShieldCheck className="w-4 h-4" />
+          <div className="py-3 flex justify-center border-b border-[var(--yt-border)]">
+            <button
+              type="button"
+              onClick={onOpenChannelSettings}
+              title={
+                primaryAccount
+                  ? `${primaryAccount.displayName} (${primaryAccount.handle})`
+                  : 'Connect Channel'
+              }
+              className="w-9 h-9 rounded-full overflow-hidden border border-[var(--yt-border)] bg-[var(--yt-bg-canvas)] flex items-center justify-center cursor-pointer"
+            >
+              {primaryAccount?.avatarUrl ? (
+                <img
+                  src={primaryAccount.avatarUrl}
+                  alt={primaryAccount.displayName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Youtube className="w-4 h-4 text-[#FF0000]" />
+              )}
+            </button>
           </div>
         )}
+
+        {/* Primary Navigation Items (height: 40px, horizontal padding: 16px, border-radius: 8px, margin: 2px 8px) */}
+        <nav className="py-2">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                title={collapsed ? item.label : undefined}
+                className={`w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-left transition-colors cursor-pointer relative ${
+                  item.isActive
+                    ? 'bg-[var(--yt-active-item)] text-[#FF0000] font-medium'
+                    : 'text-[var(--yt-text-secondary)] hover:bg-[var(--yt-row-hover)] hover:text-[var(--yt-text-primary)]'
+                }`}
+              >
+                {/* Left border pill accent when active */}
+                {item.isActive && (
+                  <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-[#FF0000]" />
+                )}
+
+                <Icon
+                  className={`w-[20px] h-[20px] shrink-0 ${
+                    collapsed ? 'mx-auto' : 'mr-[24px]'
+                  } ${item.isActive ? 'text-[#FF0000]' : 'text-current'}`}
+                />
+
+                {!collapsed && (
+                  <span className="yt-text-nav truncate flex-1 text-[var(--yt-text-primary)]">
+                    {item.label}
+                  </span>
+                )}
+
+                {!collapsed && item.badge !== undefined && (
+                  <span
+                    className={`yt-badge px-1.5 py-0.5 rounded ${
+                      item.badge === 'LIVE'
+                        ? 'bg-[#FF0000] text-white'
+                        : 'bg-[var(--yt-bg-canvas)] text-[var(--yt-text-secondary)] border border-[var(--yt-border)]'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* =====================================================================
+          FOOTER SECTION: Fixed Bottom Entries for Settings & Send Feedback
+          ===================================================================== */}
+      <div className="py-2 border-t border-[var(--yt-border)]">
+        <button
+          type="button"
+          onClick={() => onSelectTab('settings')}
+          title={collapsed ? 'Settings' : undefined}
+          className={`w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-left transition-colors cursor-pointer relative ${
+            activeTab === 'settings'
+              ? 'bg-[var(--yt-active-item)] text-[#FF0000] font-medium'
+              : 'text-[var(--yt-text-secondary)] hover:bg-[var(--yt-row-hover)] hover:text-[var(--yt-text-primary)]'
+          }`}
+        >
+          {activeTab === 'settings' && (
+            <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-[#FF0000]" />
+          )}
+          <Settings
+            className={`w-[20px] h-[20px] shrink-0 ${
+              collapsed ? 'mx-auto' : 'mr-[24px]'
+            } ${activeTab === 'settings' ? 'text-[#FF0000]' : 'text-current'}`}
+          />
+          {!collapsed && (
+            <span className="yt-text-nav truncate text-[var(--yt-text-primary)]">Settings</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onSelectTab('studio');
+            onSelectControlRoomTab?.('stream-health');
+          }}
+          title={collapsed ? 'Send feedback & diagnostics' : undefined}
+          className="w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-left text-[var(--yt-text-secondary)] hover:bg-[var(--yt-row-hover)] hover:text-[var(--yt-text-primary)] transition-colors cursor-pointer"
+        >
+          <MessageSquareText
+            className={`w-[20px] h-[20px] shrink-0 ${collapsed ? 'mx-auto' : 'mr-[24px]'}`}
+          />
+          {!collapsed && (
+            <span className="yt-text-nav truncate text-[var(--yt-text-primary)]">
+              Send feedback
+            </span>
+          )}
+        </button>
       </div>
     </aside>
   );

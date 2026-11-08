@@ -2,19 +2,33 @@ import React, { useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  FileVideo,
+  BarChart3,
+  Edit3,
+  Eye,
+  Film,
+  Filter,
   FolderOpen,
+  Globe,
   HardDrive,
-  ListMusic,
+  Link2,
   Loader2,
+  Lock,
+  MessageSquareText,
+  MoreVertical,
   Plus,
   Repeat,
   Repeat1,
   StepForward,
   Trash2,
   UploadCloud,
+  X,
 } from 'lucide-react';
-import { MediaItem, PlaylistMode, TelemetrySnapshot } from '../types/ipc';
+import {
+  MediaItem,
+  PlaylistMode,
+  StreamVisibility,
+  TelemetrySnapshot,
+} from '../types/ipc';
 
 interface PlaylistManagerProps {
   playlist: MediaItem[];
@@ -22,6 +36,7 @@ interface PlaylistManagerProps {
   bufferGuard?: boolean;
   telemetry: TelemetrySnapshot;
   isProbing?: boolean;
+  visibility?: StreamVisibility;
   onAddViaDialog: () => void;
   onDropFiles: (files: FileList | File[]) => void;
   onAddByPath: (filePath: string) => void;
@@ -29,6 +44,9 @@ interface PlaylistManagerProps {
   onRemove: (id: string) => void;
   onChangeMode: (mode: PlaylistMode) => void;
   onToggleBufferGuard?: (enabled: boolean) => void;
+  onEditStreamDetails?: () => void;
+  onOpenAnalytics?: () => void;
+  onOpenLogs?: () => void;
 }
 
 function formatDuration(seconds: number): string {
@@ -57,6 +75,7 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
   bufferGuard = false,
   telemetry,
   isProbing = false,
+  visibility = 'public',
   onAddViaDialog,
   onDropFiles,
   onAddByPath,
@@ -64,14 +83,18 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
   onRemove,
   onChangeMode,
   onToggleBufferGuard,
+  onEditStreamDetails,
+  onOpenAnalytics,
+  onOpenLogs,
 }) => {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [showPathInput, setShowPathInput] = useState(false);
   const [manualPath, setManualPath] = useState('');
+  const [filterText, setFilterText] = useState('');
+  const [codecChipFilter, setCodecChipFilter] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handlePrimaryBrowseClick = () => {
-    // In Electron with native dialog bridge, use native dialog; in browser or fallback, trigger <input type="file">
     if (window.streamerAPI) {
       onAddViaDialog();
     } else if (fileInputRef.current) {
@@ -120,9 +143,37 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
 
   const totalQueueDuration = playlist.reduce((acc, item) => acc + (item.durationSec || 0), 0);
 
+  const filteredPlaylist = playlist.filter((item) => {
+    const matchesSearch =
+      !filterText.trim() ||
+      item.name.toLowerCase().includes(filterText.toLowerCase()) ||
+      item.path.toLowerCase().includes(filterText.toLowerCase()) ||
+      item.videoCodec.toLowerCase().includes(filterText.toLowerCase());
+    const matchesCodec =
+      !codecChipFilter ||
+      item.videoCodec.toLowerCase().includes(codecChipFilter.toLowerCase());
+    return matchesSearch && matchesCodec;
+  });
+
+  const VisibilityIcon =
+    visibility === 'private' ? Lock : visibility === 'unlisted' ? Link2 : Eye;
+  const visibilityColor =
+    visibility === 'public'
+      ? 'text-[#2BA640]'
+      : visibility === 'unlisted'
+        ? 'text-[#3EA6FF]'
+        : 'text-[var(--yt-text-secondary)]';
+
   return (
-    <section className="bg-[#0d1119] border border-slate-800/90 rounded-lg flex flex-col overflow-hidden transition-colors">
-      {/* Hidden Native File Input for guaranteed cross-browser & desktop file selection */}
+    <section
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className={`bg-[var(--yt-bg-surface)] border border-[var(--yt-border-card)] rounded-[8px] flex flex-col overflow-hidden transition-colors ${
+        isDraggingOver ? 'ring-2 ring-[#3EA6FF]' : ''
+      }`}
+    >
+      {/* Hidden Native File Input */}
       <input
         ref={fileInputRef}
         type="file"
@@ -132,26 +183,73 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
         className="hidden"
       />
 
-      {/* Section Header */}
-      <div className="px-4 py-3 border-b border-slate-800/80 flex items-center justify-between bg-[#0b0e15] gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
-          <ListMusic className="w-4 h-4 text-emerald-400" />
-          <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-slate-200">
-            Media Queue & FFprobe Inspector
-          </h2>
-          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
-            {playlist.length} {playlist.length === 1 ? 'FILE' : 'FILES'} • {formatDuration(totalQueueDuration)}
-          </span>
+      {/* =====================================================================
+          TOP HEADER BAR: Title + Playback Mode Pills + Upload Action Buttons
+          ===================================================================== */}
+      <div className="px-6 py-4 border-b border-[var(--yt-border)] flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="yt-title-section">Channel content — Broadcast media queue</h2>
+          <p className="yt-text-secondary mt-0.5">
+            {playlist.length} {playlist.length === 1 ? 'video' : 'videos'} queued • Total runtime{' '}
+            {formatDuration(totalQueueDuration)} • Inspected via local FFprobe
+          </p>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Playback Mode Pills */}
+          <div className="flex items-center rounded-[18px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)] p-0.5">
+            {(
+              [
+                { id: 'single', label: 'Single', icon: Repeat1 },
+                { id: 'sequential', label: 'Sequential', icon: StepForward },
+                { id: 'loop', label: '24/7 Loop', icon: Repeat },
+              ] as const
+            ).map((m) => {
+              const Icon = m.icon;
+              const active = playlistMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onChangeMode(m.id)}
+                  className={`h-[30px] px-3 rounded-[16px] text-[12px] font-medium flex items-center gap-1.5 transition cursor-pointer ${
+                    active
+                      ? 'bg-[#3EA6FF] text-[#0D0D0D] font-semibold'
+                      : 'text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{m.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Pipeline Copy vs Buffer Guard Chip */}
+          {onToggleBufferGuard && (
+            <button
+              type="button"
+              onClick={() => onToggleBufferGuard(!bufferGuard)}
+              className={`h-[36px] px-4 rounded-[18px] border text-[12px] font-medium transition cursor-pointer ${
+                bufferGuard && playlistMode !== 'loop'
+                  ? 'border-[#3EA6FF] text-[#3EA6FF] bg-[#3EA6FF]/10'
+                  : 'border-[var(--yt-border)] text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
+              }`}
+              title="Toggle +3s Pre/Post Buffer Guard for short clips (<2 min)"
+            >
+              {bufferGuard && playlistMode !== 'loop'
+                ? 'Pipeline: +3s Guard'
+                : 'Pipeline: Direct Copy (-c:v copy)'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowPathInput((v) => !v)}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-mono text-xs transition cursor-pointer"
+            className="yt-btn-secondary !text-[13px]"
             title="Add video by absolute filesystem path"
           >
-            <HardDrive className="w-3.5 h-3.5 text-cyan-400" />
+            <HardDrive className="w-4 h-4 text-[#3EA6FF]" />
             <span>Add Path</span>
           </button>
 
@@ -159,14 +257,14 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
             type="button"
             disabled={isProbing}
             onClick={handlePrimaryBrowseClick}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-mono text-xs font-medium transition cursor-pointer disabled:opacity-50"
+            className="yt-btn-primary bg-[#3EA6FF] hover:bg-[#3EA6FF]/90 text-[#0D0D0D] !text-[13px] disabled:opacity-50"
           >
             {isProbing ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <FolderOpen className="w-3.5 h-3.5" />
+              <FolderOpen className="w-4 h-4" />
             )}
-            <span>{isProbing ? 'Probing...' : 'Add Local Videos'}</span>
+            <span>{isProbing ? 'Probing...' : 'Select files'}</span>
           </button>
         </div>
       </div>
@@ -175,275 +273,278 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
       {showPathInput && (
         <form
           onSubmit={handleAddManualPath}
-          className="px-3 py-2 bg-slate-900/80 border-b border-slate-800/80 flex items-center gap-2 font-mono text-xs"
+          className="px-6 py-3 bg-[var(--yt-bg-canvas)] border-b border-[var(--yt-border)] flex items-center gap-3"
         >
           <input
             type="text"
             value={manualPath}
             onChange={(e) => setManualPath(e.target.value)}
-            placeholder="/absolute/path/to/video.mp4 (e.g. /home/deck/Projects/cli/local-streamer/sample.mp4)"
-            className="flex-1 bg-slate-950 border border-slate-800 rounded px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+            placeholder="/absolute/path/to/video.mp4"
+            className="flex-1 yt-input px-3 py-2"
           />
           <button
             type="submit"
-            className="flex items-center gap-1 px-3 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer"
+            className="yt-btn-primary bg-[#3EA6FF] text-[#0D0D0D] !text-[13px]"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Probe & Add</span>
+            <Plus className="w-4 h-4" />
+            <span>Add video</span>
           </button>
         </form>
       )}
 
-      {/* Playlist Mode Selector Bar */}
-      <div className="px-4 py-2 bg-slate-900/50 border-b border-slate-800/70 flex items-center justify-between gap-2 text-xs font-mono">
-        <span className="text-slate-400 text-[11px]">PLAYBACK MODE:</span>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onChangeMode('single')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] transition cursor-pointer ${
-              playlistMode === 'single'
-                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
-            title="Stream the first video and auto-stop on EOF"
-          >
-            <Repeat1 className="w-3 h-3" />
-            <span>Single (EOF Stop)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeMode('sequential')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] transition cursor-pointer ${
-              playlistMode === 'sequential'
-                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
-            title="Play all queued videos sequentially and auto-stop after the last video finishes"
-          >
-            <StepForward className="w-3 h-3" />
-            <span>Sequential (Auto-EOF)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeMode('loop')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] transition cursor-pointer ${
-              playlistMode === 'loop'
-                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
-            title="Continuously loop the playlist 24/7 until manually stopped"
-          >
-            <Repeat className="w-3 h-3" />
-            <span>24/7 Loop</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Stream Copy vs Transcode + Pad Pipeline Mode Bar */}
-      <div className="px-4 py-2.5 bg-zinc-900/80 border-b border-zinc-800/80 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-zinc-200 font-semibold text-xs">
-              VIDEO PIPELINE MODE:
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded font-mono text-[11px] font-semibold ${
-                bufferGuard && playlistMode !== 'loop'
-                  ? 'bg-amber-500/15 border border-amber-500/40 text-amber-300'
-                  : 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300'
-              }`}
-            >
-              {bufferGuard && playlistMode !== 'loop'
-                ? 'TRANSCODE + PAD (+3s Guard — Uses CPU)'
-                : 'STREAM COPY (-c:v copy)'}
-            </span>
-          </div>
-          <p className="text-xs text-zinc-300 truncate mt-0.5">
-            {bufferGuard && playlistMode !== 'loop'
-              ? 'Re-encodes video with +3s pre/post frame padding (uses CPU/GPU encoder).'
-              : 'Pure -c:v copy: Zero video re-encoding on the primary broadcast stream.'}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onToggleBufferGuard?.(!bufferGuard)}
-          className={`px-3 py-1.5 rounded-lg border text-xs font-medium shrink-0 transition cursor-pointer ${
-            bufferGuard && playlistMode !== 'loop'
-              ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/50 text-amber-200'
-              : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700/80 text-zinc-100'
-          }`}
-          title="Switch between pure -c:v copy and Transcode + Pad (+3s Guard)"
-        >
-          {bufferGuard && playlistMode !== 'loop'
-            ? 'Switch to Stream Copy'
-            : 'Enable +3s Guard (Transcode)'}
-        </button>
-      </div>
-
-      {/* Short Clip Notice for RTMP Ingest Buffering */}
-      {totalQueueDuration > 0 && totalQueueDuration < 20 && playlistMode !== 'loop' && (
-        <div className="px-3 py-2 bg-amber-950/60 border-b border-amber-500/40 flex items-center justify-between gap-2 font-mono text-[11px] text-amber-300">
-          <span>
-            Short clip ({totalQueueDuration.toFixed(1)}s): Stream will auto-stop at EOF in {totalQueueDuration.toFixed(1)}s. Use <strong>24/7 Loop</strong> (`-stream_loop -1`) to keep RTMP live continuously.
-          </span>
-          <button
-            type="button"
-            onClick={() => onChangeMode('loop')}
-            className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 font-semibold shrink-0 cursor-pointer"
-          >
-            Enable 24/7 Loop
-          </button>
-        </div>
-      )}
-
-      {/* Drag & Drop Zone + Queue List */}
+      {/* =====================================================================
+          4. CORE COMPONENT SPEC: STICKY FILTER BAR (height: 48px)
+          Filter icon + search input + active filter chips (border-radius: 16px, padding: 4px 12px, font-size: 12px)
+          ===================================================================== */}
       <div
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        className={`p-3 space-y-2 transition-colors ${
-          isDraggingOver ? 'bg-emerald-950/20 ring-2 ring-inset ring-emerald-500/50' : ''
-        }`}
+        className="h-[48px] px-6 border-b border-[var(--yt-border)] bg-[var(--yt-bg-surface)] flex items-center gap-3 sticky top-0 z-10"
+        style={{ height: 48 }}
       >
-        {playlist.length === 0 ? (
-          <div
-            onClick={handlePrimaryBrowseClick}
-            className="border-2 border-dashed border-slate-800 hover:border-emerald-500/40 rounded-lg p-6 text-center cursor-pointer transition group"
-          >
-            <UploadCloud className="w-8 h-8 text-slate-500 group-hover:text-emerald-400 mx-auto mb-2 transition" />
-            <p className="font-mono text-xs text-slate-300 font-medium">
-              Drag & drop local video files here, or click to open file picker
-            </p>
-            <p className="font-mono text-[11px] text-slate-500 mt-1">
-              Preserves full absolute filesystem paths • Auto-inspected via FFprobe
-            </p>
-          </div>
-        ) : (
-          <>
-            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-              {playlist.map((item, idx) => {
-                const isCurrentlyStreaming =
-                  (telemetry.state === 'live' || telemetry.state === 'starting') &&
-                  telemetry.currentFileIndex === idx;
+        <Filter className="w-4 h-4 text-[var(--yt-text-secondary)] shrink-0" />
+        <input
+          type="text"
+          value={filterText}
+          onChange={(e) => setFilterText(e.target.value)}
+          placeholder="Filter"
+          className="bg-transparent border-none outline-none text-[13px] text-[var(--yt-text-primary)] placeholder:text-[var(--yt-text-secondary)] w-48"
+        />
 
-                return (
-                  <div
-                    key={item.id}
-                    className={`p-2.5 rounded-md border font-mono transition ${
-                      isCurrentlyStreaming
-                        ? 'bg-emerald-950/25 border-emerald-500/50'
-                        : 'bg-slate-900/70 border-slate-800/90 hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <div
-                          className={`mt-0.5 w-6 h-6 rounded flex items-center justify-center text-xs font-bold shrink-0 ${
-                            isCurrentlyStreaming
-                              ? 'bg-emerald-500 text-slate-950'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          {idx + 1}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <FileVideo className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                            <span className="text-xs font-semibold text-slate-100 truncate">
-                              {item.name}
-                            </span>
-                            {isCurrentlyStreaming && (
-                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 animate-pulse">
-                                STREAMING
-                              </span>
-                            )}
-                          </div>
-                          <p
-                            className="text-[10px] text-slate-500 truncate mt-0.5"
-                            title={item.path}
-                          >
-                            {item.path}
-                          </p>
-                        </div>
+        {/* Active Filter Chips (border-radius: 16px, padding: 4px 12px, font-size: 12px) */}
+        <div className="flex items-center gap-2 overflow-x-auto">
+          <span className="rounded-[16px] px-[12px] py-[4px] text-[12px] font-medium bg-[var(--yt-active-item)] text-[var(--yt-text-primary)] flex items-center gap-1.5 shrink-0">
+            <span>Mode: {playlistMode.toUpperCase()}</span>
+          </span>
+
+          {codecChipFilter ? (
+            <button
+              type="button"
+              onClick={() => setCodecChipFilter(null)}
+              className="rounded-[16px] px-[12px] py-[4px] text-[12px] font-medium bg-[#3EA6FF]/15 text-[#3EA6FF] border border-[#3EA6FF]/40 flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <span>Codec: {codecChipFilter.toUpperCase()}</span>
+              <X className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setCodecChipFilter('h264')}
+              className="rounded-[16px] px-[12px] py-[4px] text-[12px] text-[var(--yt-text-secondary)] hover:bg-[var(--yt-row-hover)] border border-[var(--yt-border)] cursor-pointer shrink-0"
+            >
+              + H.264 Filter
+            </button>
+          )}
+
+          {filterText && (
+            <button
+              type="button"
+              onClick={() => setFilterText('')}
+              className="rounded-[16px] px-[12px] py-[4px] text-[12px] font-medium bg-[var(--yt-active-item)] text-[var(--yt-text-primary)] flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <span>Query: &ldquo;{filterText}&rdquo;</span>
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* =====================================================================
+          4. CORE COMPONENT SPEC: YOUTUBE STUDIO DATA TABLE
+          Header: height 48px, 12px medium weight, subtle border-bottom
+          Rows: min-height 72px, 100x56px 16:9 thumbnail w/ timestamp badge,
+                13px semi-bold title, 12px muted description, hover action bar
+          ===================================================================== */}
+      {playlist.length === 0 ? (
+        <div
+          onClick={handlePrimaryBrowseClick}
+          className="m-6 border border-dashed border-[var(--yt-border)] hover:border-[#3EA6FF] rounded-[8px] py-12 px-6 text-center cursor-pointer transition group"
+        >
+          <div className="w-16 h-16 rounded-full bg-[var(--yt-bg-canvas)] flex items-center justify-center mx-auto mb-3 text-[var(--yt-text-secondary)] group-hover:text-[#3EA6FF] transition">
+            <UploadCloud className="w-8 h-8" />
+          </div>
+          <p className="text-[15px] font-medium text-[var(--yt-text-primary)]">
+            Drag and drop video files to queue
+          </p>
+          <p className="yt-text-secondary mt-1">
+            Your videos remain 100% local until you start your RTMP broadcast.
+          </p>
+          <button
+            type="button"
+            className="mt-4 yt-btn-primary bg-[#3EA6FF] text-[#0D0D0D]"
+          >
+            SELECT FILES
+          </button>
+        </div>
+      ) : (
+        <div className="w-full overflow-x-auto">
+          {/* Table Header (height: 48px, font-size: 12px, medium weight, subtle border-bottom) */}
+          <div
+            className="h-[48px] px-6 border-b border-[var(--yt-border)] grid grid-cols-12 items-center text-[12px] font-medium text-[var(--yt-text-secondary)] select-none min-w-[780px]"
+            style={{ height: 48 }}
+          >
+            <div className="col-span-5">Video</div>
+            <div className="col-span-2">Visibility</div>
+            <div className="col-span-2">Resolution &amp; Codec</div>
+            <div className="col-span-2">Bitrate &amp; Size</div>
+            <div className="col-span-1 text-right">Order</div>
+          </div>
+
+          {/* Table Rows (min-height: 72px) */}
+          <div className="divide-y divide-[var(--yt-border)] min-w-[780px]">
+            {filteredPlaylist.map((item) => {
+              const idx = playlist.findIndex((p) => p.id === item.id);
+              const isCurrentlyStreaming =
+                (telemetry.state === 'live' || telemetry.state === 'starting') &&
+                telemetry.currentFileIndex === idx;
+
+              return (
+                <div
+                  key={item.id}
+                  className={`min-h-[72px] px-6 py-2.5 grid grid-cols-12 items-center yt-row-hover transition-colors group ${
+                    isCurrentlyStreaming ? 'bg-[#2BA640]/10' : ''
+                  }`}
+                  style={{ minHeight: 72 }}
+                >
+                  {/* Column 1 (5 cols): 100x56px 16:9 Thumbnail + Title (13px semi-bold) + Description/Hover Action Tray */}
+                  <div className="col-span-5 flex items-center gap-4 min-w-0 pr-4">
+                    {/* 100x56px 16:9 Thumbnail with Timestamp Badge overlaid on bottom-right */}
+                    <div
+                      className="w-[100px] h-[56px] rounded-[4px] bg-[#161616] border border-[var(--yt-border)] relative overflow-hidden shrink-0 flex items-center justify-center"
+                      style={{ width: 100, height: 56 }}
+                    >
+                      <Film
+                        className={`w-5 h-5 ${
+                          isCurrentlyStreaming
+                            ? 'text-[#FF0000] animate-pulse'
+                            : 'text-[var(--yt-text-secondary)]'
+                        }`}
+                      />
+                      {isCurrentlyStreaming && (
+                        <span className="absolute top-1 left-1 px-1.5 py-0.2 rounded-[2px] bg-[#FF0000] text-white text-[9px] font-bold uppercase">
+                          LIVE
+                        </span>
+                      )}
+                      <span
+                        className="absolute bottom-1 right-1 px-1 py-0.2 rounded-[2px] text-white font-mono text-[10px] leading-[13px] font-medium"
+                        style={{ backgroundColor: 'rgba(0, 0, 0, 0.8)' }}
+                      >
+                        {formatDuration(item.durationSec)}
+                      </span>
+                    </div>
+
+                    {/* Title (13px semi-bold, 2-line clamp) + Muted Path OR Hover Action Toolbar */}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] leading-[18px] font-semibold text-[var(--yt-text-primary)] line-clamp-2">
+                        {item.name}
                       </div>
 
-                      {/* Queue Reorder & Delete Actions */}
-                      <div className="flex items-center gap-1 shrink-0">
+                      {/* Default Secondary Metadata (hidden on row hover) */}
+                      <div
+                        className="text-[12px] leading-[16px] text-[var(--yt-text-secondary)] truncate mt-0.5 group-hover:hidden"
+                        title={item.path}
+                      >
+                        {item.path}
+                      </div>
+
+                      {/* Hover Action Bar: Edit, Analytics, Comments/Logs, Options (Remove) */}
+                      <div className="hidden group-hover:flex items-center gap-1 mt-1 -ml-1.5">
                         <button
                           type="button"
-                          disabled={idx === 0}
-                          onClick={() => onReorder(idx, idx - 1)}
-                          className="p-1 rounded bg-slate-800/80 hover:bg-slate-700 disabled:opacity-30 text-slate-300 cursor-pointer"
-                          title="Move Up"
+                          onClick={onEditStreamDetails}
+                          className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)] hover:bg-[var(--yt-active-item)] cursor-pointer"
+                          title="Details (Edit Broadcast Metadata)"
                         >
-                          <ArrowUp className="w-3 h-3" />
+                          <Edit3 className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
-                          disabled={idx === playlist.length - 1}
-                          onClick={() => onReorder(idx, idx + 1)}
-                          className="p-1 rounded bg-slate-800/80 hover:bg-slate-700 disabled:opacity-30 text-slate-300 cursor-pointer"
-                          title="Move Down"
+                          onClick={onOpenAnalytics}
+                          className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)] hover:bg-[var(--yt-active-item)] cursor-pointer"
+                          title="Analytics"
                         >
-                          <ArrowDown className="w-3 h-3" />
+                          <BarChart3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onOpenLogs}
+                          className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)] hover:bg-[var(--yt-active-item)] cursor-pointer"
+                          title="Comments & Diagnostic Logs"
+                        >
+                          <MessageSquareText className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => onRemove(item.id)}
-                          className="p-1 rounded bg-slate-800/80 hover:bg-rose-950/80 hover:text-rose-300 text-slate-400 cursor-pointer"
-                          title="Remove from Queue"
+                          className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--yt-text-secondary)] hover:text-[#CC0000] hover:bg-[var(--yt-active-item)] cursor-pointer"
+                          title="Remove from queue"
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </div>
+                  </div>
 
-                    {/* FFprobe Metadata Badges */}
-                    <div className="mt-2 pt-2 border-t border-slate-800/70 flex flex-wrap items-center gap-1.5 text-[10px]">
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">
-                        {item.format.toUpperCase()}
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300">
-                        V: {item.videoCodec}
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-purple-300">
-                        A: {item.audioCodec} → AAC 160k
-                      </span>
-                      {item.width > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                          {item.width}×{item.height} @ {item.fps}fps
-                        </span>
-                      )}
-                      {item.bitrateKbps > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300">
-                          {item.bitrateKbps} kbps
-                        </span>
-                      )}
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                        {formatDuration(item.durationSec)}
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 ml-auto">
-                        {formatFileSize(item.sizeBytes)}
-                      </span>
+                  {/* Column 2 (2 cols): Visibility Status Indicator (Public / Unlisted / Private with icons) */}
+                  <div className="col-span-2 flex items-center gap-2 text-[13px] text-[var(--yt-text-primary)] capitalize">
+                    <VisibilityIcon className={`w-4 h-4 shrink-0 ${visibilityColor}`} />
+                    <span>{visibility}</span>
+                  </div>
+
+                  {/* Column 3 (2 cols): Resolution & Video/Audio Codec */}
+                  <div className="col-span-2">
+                    <div className="text-[13px] text-[var(--yt-text-primary)]">
+                      {item.width > 0 ? `${item.width}×${item.height}` : '1920×1080'}{' '}
+                      <span className="text-[var(--yt-text-secondary)]">({item.fps} fps)</span>
+                    </div>
+                    <div className="text-[12px] text-[var(--yt-text-secondary)] font-mono">
+                      {item.videoCodec.toUpperCase()} / {item.audioCodec.toUpperCase()}
                     </div>
                   </div>
-                );
-              })}
-            </div>
 
-            {/* Compact Dropzone Footer */}
-            <div
-              onClick={handlePrimaryBrowseClick}
-              className="border border-dashed border-slate-800 hover:border-emerald-500/40 rounded py-1.5 px-3 text-center font-mono text-[11px] text-slate-400 hover:text-emerald-300 cursor-pointer transition"
-            >
-              + Drop additional video files here or click to browse
-            </div>
-          </>
-        )}
-      </div>
+                  {/* Column 4 (2 cols): Bitrate & File Size */}
+                  <div className="col-span-2">
+                    <div className="text-[13px] text-[var(--yt-text-primary)] font-mono">
+                      {item.bitrateKbps > 0 ? `${item.bitrateKbps} kbps` : 'Direct Copy'}
+                    </div>
+                    <div className="text-[12px] text-[var(--yt-text-secondary)]">
+                      {formatFileSize(item.sizeBytes)}
+                    </div>
+                  </div>
+
+                  {/* Column 5 (1 col): Reorder & Options */}
+                  <div className="col-span-1 flex items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      disabled={idx <= 0}
+                      onClick={() => onReorder(idx, idx - 1)}
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)] hover:bg-[var(--yt-active-item)] disabled:opacity-30 cursor-pointer"
+                      title="Move up"
+                    >
+                      <ArrowUp className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === playlist.length - 1}
+                      onClick={() => onReorder(idx, idx + 1)}
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)] hover:bg-[var(--yt-active-item)] disabled:opacity-30 cursor-pointer"
+                      title="Move down"
+                    >
+                      <ArrowDown className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemove(item.id)}
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--yt-text-secondary)] hover:text-[#CC0000] hover:bg-[var(--yt-active-item)] cursor-pointer"
+                      title="Remove item"
+                    >
+                      <MoreVertical className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </section>
   );
 };

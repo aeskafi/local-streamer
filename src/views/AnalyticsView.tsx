@@ -1,13 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Activity,
-  BarChart3,
-  CheckCircle2,
-  Clock,
+  ArrowUpRight,
   Download,
-  HardDrive,
+  Film,
+  Filter,
+  Globe,
   Trash2,
-  Zap,
+  X,
 } from 'lucide-react';
 import { BroadcastSessionRecord, TelemetrySnapshot } from '../types/ipc';
 
@@ -26,6 +26,16 @@ function formatDurationHuman(totalSec: number): string {
   return `${secs}s`;
 }
 
+function formatDurationClock(totalSec: number): string {
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = Math.floor(totalSec % 60);
+  if (hrs > 0) {
+    return [hrs, mins, secs].map((n) => String(n).padStart(2, '0')).join(':');
+  }
+  return [mins, secs].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
 function formatBytesHuman(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) {
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
@@ -41,6 +51,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   telemetry,
   onClearHistory,
 }) => {
+  const [subTab, setSubTab] = useState<'overview' | 'content' | 'realtime'>('overview');
+  const [filterText, setFilterText] = useState('');
+
   const totalSessions = sessionHistory.length;
   const totalSeconds = sessionHistory.reduce((acc, s) => acc + (s.durationSec || 0), 0);
   const totalBytes = sessionHistory.reduce((acc, s) => acc + (s.totalBytesTransferred || 0), 0);
@@ -56,6 +69,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         )
       : 4500;
 
+  const filteredSessions = sessionHistory.filter(
+    (s) =>
+      !filterText.trim() ||
+      s.streamTitle.toLowerCase().includes(filterText.toLowerCase()) ||
+      s.filesStreamed.join(' ').toLowerCase().includes(filterText.toLowerCase())
+  );
+
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(sessionHistory, null, 2)], {
       type: 'application/json',
@@ -69,229 +89,308 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   };
 
   return (
-    <div className="h-full overflow-y-auto p-5 space-y-5 font-sans">
-      {/* Header */}
-      <div className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="max-w-3xl">
-          <div className="flex items-center gap-2.5">
-            <BarChart3 className="w-4 h-4 text-purple-400" />
-            <h1 className="text-base font-semibold tracking-tight text-zinc-100">
-              Broadcast Analytics, Bandwidth Charts & Session History
-            </h1>
-          </div>
-          <p className="text-[13px] text-zinc-300 mt-1.5 leading-relaxed">
-            Historical telemetry recorded from your local FFmpeg multi-stream sessions.
-          </p>
-        </div>
+    <div className="h-full overflow-y-auto px-[32px] py-[24px] space-y-6 yt-canvas">
+      {/* =====================================================================
+          TOP VIEW HEADER: Page Title (20px/24px/600) + Contextual Sub-Tabs (48px height, 2px active bar)
+          ===================================================================== */}
+      <div className="border-b border-[var(--yt-border)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-3">
+          <h1 className="yt-title-page">Channel analytics</h1>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleExportJson}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-[13px] text-zinc-100 font-medium cursor-pointer transition-colors"
-          >
-            <Download className="w-4 h-4 text-sky-400" />
-            <span>Export JSON Report</span>
-          </button>
-
-          {sessionHistory.length > 0 && (
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onClearHistory}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-rose-950/60 border border-zinc-700/80 text-[13px] text-zinc-300 hover:text-rose-300 font-medium cursor-pointer transition-colors"
+              onClick={handleExportJson}
+              className="yt-btn-secondary !text-[13px]"
             >
-              <Trash2 className="w-4 h-4" />
-              <span>Clear History</span>
+              <Download className="w-4 h-4 text-[#3EA6FF]" />
+              <span>Export JSON</span>
+            </button>
+
+            {sessionHistory.length > 0 && (
+              <button
+                type="button"
+                onClick={onClearHistory}
+                className="yt-btn-secondary !text-[13px] hover:!text-[#CC0000]"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Clear history</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Contextual Horizontal Sub-Tabs (height: 48px, padding: 0 16px, 2px underline indicator) */}
+        <div className="flex items-center gap-1 -mb-px">
+          {(
+            [
+              { id: 'overview', label: 'Overview' },
+              { id: 'content', label: 'Content' },
+              { id: 'realtime', label: 'Realtime telemetry' },
+            ] as const
+          ).map((tab) => {
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id)}
+                className={`h-[48px] px-[16px] text-[14px] leading-[20px] font-medium border-b-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#3EA6FF] text-[#3EA6FF]'
+                    : 'border-transparent text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
+                }`}
+                style={{ height: 48 }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* =====================================================================
+          KPI SUMMARY GRID: grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)), gap: 16px
+          Card Container: Surface #212121, 1px solid rgba(255,255,255,0.1), radius 8px, padding 24px
+          Metric Block: 12px muted label, 28px bold stat, #2BA640 green trend badge
+          ===================================================================== */}
+      <div
+        className="grid gap-[16px]"
+        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}
+      >
+        {/* KPI 1 */}
+        <div className="yt-card">
+          <div className="yt-text-secondary uppercase tracking-wider">Watch / Stream time</div>
+          <div className="yt-kpi-value mt-2">{formatDurationHuman(totalSeconds)}</div>
+          <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[#2BA640] font-medium">
+            <ArrowUpRight className="w-4 h-4" />
+            <span>+100% across {totalSessions} broadcasts</span>
+          </div>
+        </div>
+
+        {/* KPI 2 */}
+        <div className="yt-card">
+          <div className="yt-text-secondary uppercase tracking-wider">Delivery success rate</div>
+          <div className="yt-kpi-value mt-2">{successRate}%</div>
+          <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[#2BA640] font-medium">
+            <ArrowUpRight className="w-4 h-4" />
+            <span>
+              {successfulSessions} of {totalSessions} completed cleanly
+            </span>
+          </div>
+        </div>
+
+        {/* KPI 3 */}
+        <div className="yt-card">
+          <div className="yt-text-secondary uppercase tracking-wider">Total egress bandwidth</div>
+          <div className="yt-kpi-value mt-2">{formatBytesHuman(totalBytes)}</div>
+          <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[#2BA640] font-medium">
+            <ArrowUpRight className="w-4 h-4" />
+            <span>Direct local RTMP/RTMPS muxer</span>
+          </div>
+        </div>
+
+        {/* KPI 4 */}
+        <div className="yt-card">
+          <div className="yt-text-secondary uppercase tracking-wider">Average stream bitrate</div>
+          <div className="yt-kpi-value mt-2">{avgBitrate} kbps</div>
+          <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[var(--yt-text-secondary)]">
+            <span>Engine state: {telemetry.state.toUpperCase()}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* =====================================================================
+          THROUGHPUT DISTRIBUTION CARD (24px padding, 8px radius)
+          ===================================================================== */}
+      {subTab !== 'content' && (
+        <section className="yt-card space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="yt-title-section">Session throughput &amp; bitrate stability</h2>
+              <p className="yt-text-secondary mt-0.5">
+                Showing up to 12 most recent multi-target broadcast sessions
+              </p>
+            </div>
+            <Activity className="w-5 h-5 text-[#2BA640]" />
+          </div>
+
+          {sessionHistory.length === 0 ? (
+            <div className="py-8 text-center yt-text-secondary">
+              No broadcast sessions recorded yet. Start a stream to populate analytics.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {sessionHistory.slice(0, 12).map((sess) => {
+                const brPct = Math.min(100, Math.round((sess.avgBitrateKbps / 8000) * 100));
+                return (
+                  <div
+                    key={sess.id}
+                    className="p-4 rounded-[8px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)] space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-semibold text-[var(--yt-text-primary)] truncate">
+                        {sess.streamTitle}
+                      </span>
+                      <span
+                        className={`yt-badge px-2 py-0.5 rounded uppercase ${
+                          sess.status === 'error'
+                            ? 'bg-[#CC0000]/15 text-[#CC0000]'
+                            : 'bg-[#2BA640]/15 text-[#2BA640]'
+                        }`}
+                      >
+                        {sess.status}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[12px] text-[var(--yt-text-secondary)] font-mono">
+                      <span>{formatDurationHuman(sess.durationSec)}</span>
+                      <span>{formatBytesHuman(sess.totalBytesTransferred)}</span>
+                      <span className="text-[#2BA640] font-semibold">
+                        {sess.avgBitrateKbps.toFixed(0)} kbps
+                      </span>
+                    </div>
+
+                    <div className="h-1.5 w-full bg-[var(--yt-bg-surface)] rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#3EA6FF]"
+                        style={{ width: `${brPct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* =====================================================================
+          STUDIO DATA TABLE: SESSION AUDIT LOG (48px Filter Bar + 48px Header + 72px Rows)
+          ===================================================================== */}
+      <section className="yt-card-Flush overflow-hidden">
+        {/* Sticky Filter Bar (height: 48px) */}
+        <div
+          className="h-[48px] px-6 border-b border-[var(--yt-border)] flex items-center gap-3"
+          style={{ height: 48 }}
+        >
+          <Filter className="w-4 h-4 text-[var(--yt-text-secondary)] shrink-0" />
+          <input
+            type="text"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder="Filter broadcast sessions by title or filename"
+            className="bg-transparent border-none outline-none text-[13px] text-[var(--yt-text-primary)] placeholder:text-[var(--yt-text-secondary)] w-72"
+          />
+          <span className="rounded-[16px] px-[12px] py-[4px] text-[12px] font-medium bg-[var(--yt-active-item)] text-[var(--yt-text-primary)]">
+            Records: {filteredSessions.length}
+          </span>
+          {filterText && (
+            <button
+              type="button"
+              onClick={() => setFilterText('')}
+              className="rounded-[16px] px-[12px] py-[4px] text-[12px] bg-[var(--yt-active-item)] text-[var(--yt-text-primary)] flex items-center gap-1 cursor-pointer"
+            >
+              <span>Clear</span>
+              <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
-      </div>
 
-      {/* 4 Top KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-xl bg-zinc-900/60 border border-zinc-800/90">
-          <div className="flex items-center justify-between text-xs font-medium text-zinc-300 mb-1.5">
-            <span>TOTAL STREAMED TIME</span>
-            <Clock className="w-4 h-4 text-emerald-400" />
-          </div>
-          <div className="text-2xl font-bold font-mono text-emerald-300">
-            {formatDurationHuman(totalSeconds)}
-          </div>
-          <div className="text-xs text-zinc-400 mt-1">
-            Across {totalSessions} recorded sessions
-          </div>
+        {/* Table Header (height: 48px, 12px medium weight) */}
+        <div
+          className="h-[48px] px-6 border-b border-[var(--yt-border)] grid grid-cols-12 items-center text-[12px] font-medium text-[var(--yt-text-secondary)] min-w-[780px]"
+          style={{ height: 48 }}
+        >
+          <div className="col-span-5">Broadcast session</div>
+          <div className="col-span-2">Date</div>
+          <div className="col-span-2">Platforms</div>
+          <div className="col-span-2">Avg bitrate &amp; FPS</div>
+          <div className="col-span-1 text-right">Status</div>
         </div>
 
-        <div className="p-5 rounded-xl bg-zinc-900/60 border border-zinc-800/90">
-          <div className="flex items-center justify-between text-xs font-medium text-zinc-300 mb-1.5">
-            <span>SUCCESS RATE</span>
-            <CheckCircle2 className="w-4 h-4 text-sky-400" />
-          </div>
-          <div className="text-2xl font-bold font-mono text-sky-300">{successRate}%</div>
-          <div className="text-xs text-zinc-400 mt-1">
-            {successfulSessions} of {totalSessions} completed cleanly
-          </div>
-        </div>
-
-        <div className="p-5 rounded-xl bg-zinc-900/60 border border-zinc-800/90">
-          <div className="flex items-center justify-between text-xs font-medium text-zinc-300 mb-1.5">
-            <span>TOTAL EGRESS BANDWIDTH</span>
-            <HardDrive className="w-4 h-4 text-purple-400" />
-          </div>
-          <div className="text-2xl font-bold font-mono text-purple-300">
-            {formatBytesHuman(totalBytes)}
-          </div>
-          <div className="text-xs text-zinc-400 mt-1">
-            Direct local RTMP/RTMPS output
-          </div>
-        </div>
-
-        <div className="p-5 rounded-xl bg-zinc-900/60 border border-zinc-800/90">
-          <div className="flex items-center justify-between text-xs font-medium text-zinc-300 mb-1.5">
-            <span>AVERAGE STREAM BITRATE</span>
-            <Zap className="w-4 h-4 text-amber-400" />
-          </div>
-          <div className="text-2xl font-bold font-mono text-amber-300">{avgBitrate} kbps</div>
-          <div className="text-xs text-zinc-400 mt-1">
-            Live state: {telemetry.state.toUpperCase()}
-          </div>
-        </div>
-      </div>
-
-      {/* Visual Bandwidth & Bitrate Distribution Chart */}
-      <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Activity className="w-4 h-4 text-emerald-400" />
-            <h2 className="text-sm font-semibold text-zinc-100">
-              Session Throughput & Bandwidth Distribution
-            </h2>
-          </div>
-          <span className="text-xs text-zinc-400">
-            Showing up to 12 most recent broadcast sessions
-          </span>
-        </div>
-
-        {sessionHistory.length === 0 ? (
-          <div className="py-10 text-center text-[13px] text-zinc-400">
-            No session history recorded yet. Complete a live broadcast to populate charts.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
-            {sessionHistory.slice(0, 12).map((sess) => {
-              const brPct = Math.min(100, Math.round((sess.avgBitrateKbps / 8000) * 100));
-              return (
-                <div
-                  key={sess.id}
-                  className="p-4 rounded-lg bg-zinc-950/90 border border-zinc-800 space-y-2.5"
-                >
-                  <div className="flex items-center justify-between text-[13px]">
-                    <span className="font-semibold text-zinc-100 truncate max-w-[210px]">
-                      {sess.streamTitle}
-                    </span>
+        {/* 72px Rows */}
+        <div className="divide-y divide-[var(--yt-border)] min-w-[780px]">
+          {filteredSessions.length === 0 ? (
+            <div className="py-10 text-center yt-text-secondary">
+              No broadcast sessions match the current filter.
+            </div>
+          ) : (
+            filteredSessions.map((s) => (
+              <div
+                key={s.id}
+                className="min-h-[72px] px-6 py-2.5 grid grid-cols-12 items-center yt-row-hover transition-colors"
+                style={{ minHeight: 72 }}
+              >
+                {/* 100x56px Thumbnail + Title + Files */}
+                <div className="col-span-5 flex items-center gap-4 min-w-0 pr-4">
+                  <div
+                    className="w-[100px] h-[56px] rounded-[4px] bg-[#161616] border border-[var(--yt-border)] relative overflow-hidden shrink-0 flex items-center justify-center"
+                    style={{ width: 100, height: 56 }}
+                  >
+                    <Film className="w-5 h-5 text-[var(--yt-text-secondary)]" />
                     <span
-                      className={`font-mono text-[11px] px-2 py-0.5 rounded uppercase ${
-                        sess.status === 'error'
-                          ? 'bg-rose-950/70 text-rose-300 border border-rose-500/40'
-                          : 'bg-emerald-950/70 text-emerald-300 border border-emerald-500/40'
-                      }`}
+                      className="absolute bottom-1 right-1 px-1 py-0.2 rounded-[2px] text-white font-mono text-[10px] leading-[13px]"
+                      style={{ backgroundColor: 'rgba(0, 0, 0, 0.8)' }}
                     >
-                      {sess.status}
+                      {formatDurationClock(s.durationSec)}
                     </span>
                   </div>
-
-                  <div className="flex items-center justify-between text-xs text-zinc-300 font-mono">
-                    <span>{formatDurationHuman(sess.durationSec)}</span>
-                    <span>{formatBytesHuman(sess.totalBytesTransferred)}</span>
-                    <span className="text-emerald-300 font-semibold">
-                      {sess.avgBitrateKbps.toFixed(0)} kbps
-                    </span>
-                  </div>
-
-                  <div className="h-1.5 w-full bg-zinc-900 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-emerald-500 to-sky-400"
-                      style={{ width: `${brPct}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Detailed Session Log Table */}
-      <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-zinc-800/90 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-zinc-100">
-            Session Audit Log ({sessionHistory.length} Records)
-          </h2>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-[13px]">
-            <thead>
-              <tr className="bg-zinc-950/90 text-xs uppercase text-zinc-300 border-b border-zinc-800">
-                <th className="py-3 px-4">Date / Time</th>
-                <th className="py-3 px-4">Broadcast Title & Media</th>
-                <th className="py-3 px-4">Platforms</th>
-                <th className="py-3 px-4">Duration</th>
-                <th className="py-3 px-4">Avg Bitrate / FPS</th>
-                <th className="py-3 px-4">Dropped</th>
-                <th className="py-3 px-4">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800/60">
-              {sessionHistory.map((s) => (
-                <tr key={s.id} className="hover:bg-zinc-900/40">
-                  <td className="py-3 px-4 text-zinc-300 font-mono text-xs whitespace-nowrap">
-                    {new Date(s.startedAtIso).toLocaleString()}
-                  </td>
-                  <td className="py-3 px-4">
-                    <div className="font-medium text-zinc-100">{s.streamTitle}</div>
-                    <div className="text-xs text-zinc-400 font-mono truncate max-w-xs">
+                  <div className="min-w-0">
+                    <div className="text-[13px] leading-[18px] font-semibold text-[var(--yt-text-primary)] line-clamp-2">
+                      {s.streamTitle}
+                    </div>
+                    <div className="text-[12px] leading-[16px] text-[var(--yt-text-secondary)] truncate mt-0.5">
                       {s.filesStreamed.join(', ')}
                     </div>
-                  </td>
-                  <td className="py-3 px-4">
-                    <div className="flex flex-wrap gap-1.5">
-                      {s.platforms.map((p, i) => (
-                        <span
-                          key={i}
-                          className="font-mono px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-xs uppercase text-sky-300"
-                        >
-                          {p}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 text-zinc-200 font-mono text-xs whitespace-nowrap">
-                    {formatDurationHuman(s.durationSec)}
-                  </td>
-                  <td className="py-3 px-4 text-emerald-300 font-mono text-xs whitespace-nowrap">
-                    {s.avgBitrateKbps.toFixed(0)} kbps @ {s.avgFps} fps
-                  </td>
-                  <td className="py-3 px-4 font-mono text-xs">
-                    <span className={s.droppedFrames > 0 ? 'text-rose-400' : 'text-zinc-400'}>
-                      {s.droppedFrames}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4">
+                  </div>
+                </div>
+
+                <div className="col-span-2 text-[13px] text-[var(--yt-text-secondary)]">
+                  {new Date(s.startedAtIso).toLocaleDateString()}
+                  <div className="text-[12px]">
+                    {new Date(s.startedAtIso).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </div>
+                </div>
+
+                <div className="col-span-2 flex flex-wrap gap-1.5">
+                  {s.platforms.map((p, i) => (
                     <span
-                      className={`font-mono px-2 py-0.5 rounded text-xs uppercase font-medium ${
-                        s.status === 'error'
-                          ? 'bg-rose-950/70 text-rose-300'
-                          : 'bg-emerald-950/70 text-emerald-300'
-                      }`}
+                      key={i}
+                      className="yt-badge px-2 py-0.5 rounded bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)] uppercase text-[#3EA6FF] flex items-center gap-1"
                     >
-                      {s.status}
+                      <Globe className="w-3 h-3 text-[#2BA640]" />
+                      <span>{p}</span>
                     </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  ))}
+                </div>
+
+                <div className="col-span-2 font-mono">
+                  <div className="text-[13px] text-[var(--yt-text-primary)]">
+                    {s.avgBitrateKbps.toFixed(0)} kbps
+                  </div>
+                  <div className="text-[12px] text-[var(--yt-text-secondary)]">
+                    {s.avgFps} fps • {s.droppedFrames} dropped
+                  </div>
+                </div>
+
+                <div className="col-span-1 text-right">
+                  <span
+                    className={`yt-badge px-2.5 py-1 rounded-full uppercase ${
+                      s.status === 'error'
+                        ? 'bg-[#CC0000]/15 text-[#CC0000]'
+                        : 'bg-[#2BA640]/15 text-[#2BA640]'
+                    }`}
+                  >
+                    {s.status}
+                  </span>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </section>
     </div>

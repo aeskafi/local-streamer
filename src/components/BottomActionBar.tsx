@@ -74,74 +74,74 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
 
   return (
     <>
-      <footer className="h-16 border-t border-zinc-800/90 bg-[#0b0e14] px-5 flex items-center justify-between font-mono shrink-0">
+      <footer className="h-[56px] border-t border-[var(--yt-border)] bg-[var(--yt-bg-header)] px-6 flex items-center justify-between shrink-0">
         {/* Left: Status Summary & Error Banner */}
         <div className="flex items-center gap-3 min-w-0">
           {lastError ? (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded bg-rose-950/70 border border-rose-500/50 text-rose-300 text-xs">
-              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-[4px] bg-[#CC0000]/15 border border-[#CC0000]/50 text-[#FF0000] text-[12px]">
+              <AlertTriangle className="w-4 h-4 text-[#FF0000] shrink-0" />
               <span className="truncate max-w-xl">{lastError}</span>
               <button
                 type="button"
                 onClick={onDismissError}
-                className="text-rose-400 hover:text-rose-200 ml-1 cursor-pointer"
+                className="text-[#FF0000] hover:opacity-80 ml-1 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
           ) : (
-            <div className="text-xs text-zinc-400 flex items-center gap-3">
+            <div className="text-[12px] text-[var(--yt-text-secondary)] flex items-center gap-3">
               <span>
-                QUEUE: <strong className="text-zinc-200">{playlist.length} files</strong>
+                Queue: <strong className="text-[var(--yt-text-primary)]">{playlist.length} videos</strong>
               </span>
-              <span className="text-zinc-700">•</span>
+              <span>•</span>
               <span>
-                MODE: <strong className="text-emerald-300 uppercase">{playlistMode}</strong>
+                Mode: <strong className="text-[#2BA640] uppercase">{playlistMode}</strong>
               </span>
-              <span className="text-zinc-700">•</span>
+              <span>•</span>
               <span>
-                TARGETS:{' '}
-                <strong className="text-sky-300">{enabledDestinations.length} enabled</strong>
+                Targets:{' '}
+                <strong className="text-[#3EA6FF]">{enabledDestinations.length} enabled</strong>
               </span>
             </div>
           )}
         </div>
 
-        {/* Right: Primary Broadcast Controls */}
+        {/* Right: Primary Broadcast Controls (36px height, 18px border-radius) */}
         <div className="flex items-center gap-2.5">
           {isRunning ? (
             <>
               <button
                 type="button"
                 onClick={() => onToggleBrbSlate(!brbActive)}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-md border text-xs font-bold uppercase transition cursor-pointer ${
+                className={`yt-btn-secondary !text-[13px] ${
                   brbActive
-                    ? 'bg-amber-500 text-zinc-950 border-amber-400'
-                    : 'bg-amber-950/40 hover:bg-amber-950/80 border-amber-500/40 text-amber-300'
+                    ? '!bg-[#FF0000] !text-white !border-[#FF0000]'
+                    : ''
                 }`}
                 title="Emergency Panic Slate: Seamlessly switch to loopable BRB Intermission Slate"
               >
-                <AlertOctagon className="w-3.5 h-3.5" />
+                <AlertOctagon className="w-4 h-4 text-[#FF0000]" />
                 <span>{brbActive ? 'Exit BRB Slate' : 'BRB Slate'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onStopBroadcast(true)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-zinc-900 hover:bg-rose-950/80 border border-zinc-700 hover:border-rose-500/60 text-zinc-300 hover:text-rose-300 text-xs font-semibold transition cursor-pointer"
+                className="yt-btn-secondary !text-[13px] hover:!text-[#CC0000]"
                 title="Immediate SIGKILL termination"
               >
-                <Skull className="w-3.5 h-3.5" />
-                <span>Force Kill (SIGKILL)</span>
+                <Skull className="w-4 h-4" />
+                <span>Force Kill</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setModalMode('stop')}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-rose-600/25 transition cursor-pointer"
+                className="yt-btn-primary bg-[#CC0000] hover:bg-[#FF0000] text-white"
               >
-                <Square className="w-4 h-4 fill-current" />
-                <span>Stop Broadcast</span>
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span>End Stream</span>
               </button>
             </>
           ) : (
@@ -149,7 +149,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
               type="button"
               disabled={!canStart}
               onClick={() => setModalMode('start')}
-              className="flex items-center gap-2 px-6 py-2.5 rounded-md bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-bold uppercase tracking-wider shadow-lg shadow-emerald-500/20 disabled:shadow-none transition cursor-pointer disabled:cursor-not-allowed"
+              className="yt-btn-primary bg-[#FF0000] hover:bg-[#CC0000] disabled:opacity-40 text-white disabled:cursor-not-allowed"
             >
               {isSyncing ? (
                 <>

@@ -95,20 +95,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const availableEncoders = health.availableEncoders || [];
 
   return (
-    <div className="h-full overflow-y-auto p-5 space-y-5 font-sans">
+    <div className="h-full overflow-y-auto px-[32px] py-[24px] space-y-6 yt-canvas font-sans">
       {/* Header */}
-      <div className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="border-b border-[var(--yt-border)] pb-4 flex flex-wrap items-center justify-between gap-4">
         <div className="max-w-3xl">
           <div className="flex items-center gap-2.5">
-            <Settings2 className="w-4 h-4 text-emerald-400" />
-            <h1 className="text-base font-semibold tracking-tight text-zinc-100">
-              Global FFmpeg Engine, Hardware Acceleration & Audio Normalization
+            <Settings2 className="w-5 h-5 text-[#3EA6FF]" />
+            <h1 className="yt-title-page">
+              Studio Settings — FFmpeg Engine, Hardware &amp; Audio
             </h1>
           </div>
-          <p className="text-[13px] text-zinc-300 mt-1.5 leading-relaxed">
+          <p className="yt-text-secondary mt-1">
             Configure hardware encoders, CBR bitrates, EBU R128 audio filters, and Emergency BRB
             Intermission Slate behavior. Unsupported hardware encoders automatically fall back to{' '}
-            <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-emerald-300">
+            <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] text-[#2BA640]">
               libx264 -preset veryfast -tune zerolatency
             </code>
             .
