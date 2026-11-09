@@ -16,6 +16,8 @@ import {
   OAuthProvider,
   PersistedAppState,
   PlaylistMode,
+  PostStreamCountdownPayload,
+  PostStreamPowerAction,
   PreFlightSyncResult,
   PreviewFramePayload,
   ScheduleConfig,
@@ -138,6 +140,8 @@ const INITIAL_SETTINGS: GlobalEngineSettings = {
   brbCustomVideoPath: null,
   enableLivePreviewThumbnails: true,
   previewIntervalSec: 3,
+  postStreamAction: 'none',
+  postStreamDelaySec: 60,
 };
 
 const INITIAL_TELEMETRY: TelemetrySnapshot = {
@@ -236,6 +240,8 @@ export function useStreamerTelemetry() {
   const [preFlightResult, setPreFlightResult] = useState<PreFlightSyncResult | null>(null);
   const [isProbing, setIsProbing] = useState<boolean>(false);
   const [toasts, setToasts] = useState<StudioToastItem[]>([]);
+  const [postStreamCountdown, setPostStreamCountdown] =
+    useState<PostStreamCountdownPayload | null>(null);
 
   const hydratedRef = useRef(false);
 
@@ -336,6 +342,11 @@ export function useStreamerTelemetry() {
       const unsubAudioLevels = api.onAudioLevels
         ? api.onAudioLevels((payload) => setAudioLevels(payload))
         : () => {};
+      const unsubPowerCountdown = api.onPostStreamPowerCountdown
+        ? api.onPostStreamPowerCountdown((payload) => {
+            setPostStreamCountdown(payload.active ? payload : null);
+          })
+        : () => {};
 
       const healthTimer = setInterval(() => {
         api.getSystemHealth().then(setSystemHealth).catch(() => {});
@@ -349,6 +360,7 @@ export function useStreamerTelemetry() {
         unsubAuthState();
         unsubPreviewFrame();
         unsubAudioLevels();
+        unsubPowerCountdown();
         clearInterval(healthTimer);
       };
     }
@@ -1185,6 +1197,28 @@ export function useStreamerTelemetry() {
     setLogs([]);
   }, []);
 
+  const cancelPostStreamPowerAction = useCallback(async () => {
+    setPostStreamCountdown(null);
+    const api = window.streamerAPI;
+    if (api && api.cancelPostStreamPowerAction) {
+      await api.cancelPostStreamPowerAction();
+    }
+    pushToast(
+      'Auto Power Action Cancelled',
+      'Your system will remain awake and running.',
+      'info'
+    );
+  }, [pushToast]);
+
+  const executePowerActionNow = useCallback(async (action: PostStreamPowerAction) => {
+    setPostStreamCountdown(null);
+    const api = window.streamerAPI;
+    if (api && api.executePowerActionNow) {
+      return api.executePowerActionNow(action);
+    }
+    return { ok: true };
+  }, []);
+
   const destinationsWithLiveStatus: StreamDestination[] = destinations.map((d) => {
     const liveStatus: DestinationStatus | undefined = telemetry.destinations[d.id];
     return {
@@ -1258,5 +1292,8 @@ export function useStreamerTelemetry() {
     stopBroadcast,
     toggleBrbSlate,
     clearLogs,
+    postStreamCountdown,
+    cancelPostStreamPowerAction,
+    executePowerActionNow,
   };
 }

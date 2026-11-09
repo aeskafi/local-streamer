@@ -25,7 +25,10 @@ import {
   Layers,
   Link2,
   Lock,
+  LogOut,
+  Moon,
   Plus,
+  Power,
   Radio,
   RefreshCw,
   Search,
@@ -34,6 +37,7 @@ import {
   Sliders,
   Sparkles,
   Terminal,
+  Timer,
   Trash2,
   Tv,
   Unlink,
@@ -48,12 +52,14 @@ import {
   BroadcastMetadata,
   ConnectedAccount,
   ControlRoomTab,
+  GlobalEngineSettings,
   LogEntry,
   MediaItem,
   MetadataPreset,
   OAuthClientCredentials,
   OAuthProvider,
   PlaylistMode,
+  PostStreamPowerAction,
   PreFlightSyncResult,
   PreviewFramePayload,
   ScheduleConfig,
@@ -86,6 +92,7 @@ interface LiveControlRoomViewProps {
   audioLevels: AudioLevelsPayload | null;
   logs: LogEntry[];
   commandPreview: string;
+  settings?: GlobalEngineSettings;
   brbSlateTitle?: string;
   brbSlateSubtitle?: string;
   onAddViaDialog: () => void;
@@ -100,6 +107,7 @@ interface LiveControlRoomViewProps {
   onRemoveDestination: (id: string) => void;
   onConfigureSchedule: (schedule: ScheduleConfig) => void;
   onUpdateMetadata: (patch: Partial<BroadcastMetadata>) => void;
+  onUpdateSettings?: (patch: Partial<GlobalEngineSettings>) => void;
   onSavePreset: (name: string) => void;
   onLoadPreset: (presetId: string) => void;
   onDeletePreset: (presetId: string) => void;
@@ -191,6 +199,7 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
   audioLevels,
   logs,
   commandPreview,
+  settings,
   brbSlateTitle = 'BE RIGHT BACK',
   brbSlateSubtitle = 'STREAM INTERMISSION • STAND BY',
   onAddViaDialog,
@@ -205,6 +214,7 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
   onRemoveDestination,
   onConfigureSchedule,
   onUpdateMetadata,
+  onUpdateSettings,
   onSavePreset,
   onLoadPreset,
   onDeletePreset,
@@ -1326,6 +1336,74 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                       className="accent-emerald-500 w-4 h-4 shrink-0"
                     />
                   </label>
+
+                  {/* Post-Stream Power Automation (Auto Sleep / Auto Shut Down) */}
+                  {onUpdateSettings && (
+                    <div className="p-3.5 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                          <Power className="w-3.5 h-3.5 text-emerald-400" />
+                          <span className="text-xs font-semibold text-zinc-100">
+                            Post-Stream Power Automation (Late-Night Auto Sleep / Shut Down)
+                          </span>
+                        </div>
+                        <select
+                          aria-label="Post-Stream Safety Countdown Delay"
+                          value={settings?.postStreamDelaySec || 60}
+                          onChange={(e) =>
+                            onUpdateSettings({ postStreamDelaySec: Number(e.target.value) })
+                          }
+                          className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[11px] text-zinc-200 font-mono cursor-pointer"
+                        >
+                          <option value={15}>15s delay</option>
+                          <option value={30}>30s delay</option>
+                          <option value={60}>60s delay</option>
+                          <option value={120}>120s delay</option>
+                          <option value={300}>300s delay</option>
+                        </select>
+                      </div>
+                      <p className="text-[11px] text-zinc-400">
+                        Automatically put your computer to sleep or shut down the OS after a Single
+                        or Sequential stream finishes (works on Linux/SteamOS, Windows &amp; macOS).
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
+                        {(
+                          [
+                            { id: 'none', label: 'Keep Awake', icon: Timer },
+                            { id: 'sleep', label: 'Auto Sleep', icon: Moon },
+                            { id: 'shutdown', label: 'Auto Shut Down', icon: Power },
+                            { id: 'quit-app', label: 'Quit App', icon: LogOut },
+                          ] as const
+                        ).map((opt) => {
+                          const active = (settings?.postStreamAction || 'none') === opt.id;
+                          const Icon = opt.icon;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                onUpdateSettings({
+                                  postStreamAction: opt.id as PostStreamPowerAction,
+                                })
+                              }
+                              className={`p-2 rounded-lg border text-left transition cursor-pointer flex items-center gap-1.5 ${
+                                active
+                                  ? opt.id === 'shutdown'
+                                    ? 'bg-rose-500/15 border-rose-500/50 text-rose-300'
+                                    : opt.id === 'sleep'
+                                      ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
+                                      : 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                                  : 'bg-zinc-900/70 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                              }`}
+                            >
+                              <Icon className="w-3.5 h-3.5 shrink-0" />
+                              <span className="text-[11px] font-semibold truncate">{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </section>
 

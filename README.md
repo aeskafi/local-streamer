@@ -117,6 +117,12 @@ Implemented in [`electron/ffmpegEngine.ts`](electron/ffmpegEngine.ts) and [`elec
   - Inspects all audio streams via `ffprobe` and automatically selects **Track 0 (`Stream #0:1`, OBS Master Mix)** whenever it carries active audio (`>= 48 kbps`).
 - **Automatic RTMP Broken-Pipe Recovery (`code 224`):**
   - Detects transient Wi-Fi or ingest socket disconnects (`Broken pipe` / `code 224`) and automatically reconnects within `1.5s` (up to 5 attempts), seeking (`-ss`) to the exact elapsed second where the stream was interrupted.
+- **Cross-Platform Post-Stream Power Automation (`Auto Sleep` / `Auto Shut Down` — [`electron/powerManager.ts`](electron/powerManager.ts)):**
+  - Designed for unattended or late-night broadcasts: when a `Single` or `Sequential` stream reaches end-of-file (`eof`), LocalStreamer displays a **Safety Grace Countdown Modal** (`15s`–`300s`, default `60s`) with a one-click **"Cancel — Keep System Awake"** button or **"Execute Now"** button, then invokes the native OS power management chain:
+    - **Linux / SteamOS / KDE Plasma:** `systemctl suspend -i` / `systemctl poweroff -i` $\rightarrow$ `busctl org.freedesktop.login1.Manager` (`Suspend` / `PowerOff`) $\rightarrow$ `dbus-send` $\rightarrow$ `loginctl` / `qdbus` / `shutdown -h now`.
+    - **Windows (`win32`):** PowerShell `System.Windows.Forms.Application::SetSuspendState` / `rundll32.exe powrprof.dll` (Sleep) and `shutdown.exe /s /t 0 /f` (Shut Down).
+    - **macOS (`darwin`):** `pmset sleepnow` / `osascript System Events` (`sleep` / `shut down`).
+    - **Quit Application (`quit-app`):** Cleanly exits LocalStreamer Studio (`app.quit()`).
 
 ---
 
@@ -209,6 +215,7 @@ local-streamer/
 │   ├── platforms/youtube-api.ts     # Quota-optimized YouTube Data API v3 sync & live thumbnail re-application
 │   ├── platforms/twitch-api.ts      # Twitch Helix channel metadata, category search & stream key discovery
 │   ├── ffmpegEngine.ts              # FFmpeg process manager, -c:v copy optimizer, pipe:3 & auto-reconnect
+│   ├── powerManager.ts              # Cross-platform OS Auto Sleep / Auto Shut Down engine (Linux/Win/macOS)
 │   ├── telemetryParser.ts           # FFmpeg CLI builder, progress parser & real-time audio astats parser
 │   ├── preFlightSync.ts             # Atomic Pre-Flight orchestrator before FFmpeg execution
 │   ├── storage.ts                   # Persistent JSON state & session history store

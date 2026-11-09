@@ -8,6 +8,8 @@ import {
   LogEntry,
   OAuthProvider,
   PersistedAppState,
+  PostStreamCountdownPayload,
+  PostStreamPowerAction,
   PreviewFramePayload,
   ScheduleConfig,
   StartBroadcastPayload,
@@ -47,6 +49,10 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
   // Pre-Flight & Metadata
   syncBroadcastMetadata: (metadata: BroadcastMetadata) => ipcRenderer.invoke('metadata:sync', metadata),
   searchTwitchCategories: (query: string) => ipcRenderer.invoke('twitch:searchCategories', query),
+
+  // Post-Stream Power Management (Auto Sleep / Auto Shut Down)
+  cancelPostStreamPowerAction: () => ipcRenderer.invoke('power:cancelCountdown'),
+  executePowerActionNow: (action: PostStreamPowerAction) => ipcRenderer.invoke('power:executeNow', action),
 
   // Subscriptions
   onTelemetry: (callback: (snapshot: TelemetrySnapshot) => void) => {
@@ -103,6 +109,13 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
       callback(payload);
     ipcRenderer.on('ffmpeg:audio-levels', handler);
     return () => ipcRenderer.removeListener('ffmpeg:audio-levels', handler);
+  },
+
+  onPostStreamPowerCountdown: (callback: (payload: PostStreamCountdownPayload) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: PostStreamCountdownPayload) =>
+      callback(payload);
+    ipcRenderer.on('power:countdown', handler);
+    return () => ipcRenderer.removeListener('power:countdown', handler);
   },
 
   getFilePathForDroppedFile: (file: File): string => {

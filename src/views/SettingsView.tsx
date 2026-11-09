@@ -3,6 +3,9 @@ import {
   AlertOctagon,
   Cpu,
   Eye,
+  LogOut,
+  Moon,
+  Power,
   Settings2,
   Sliders,
   Terminal,
@@ -12,6 +15,7 @@ import {
   AudioNormalizationMode,
   GlobalEngineSettings,
   HardwareAccelMode,
+  PostStreamPowerAction,
   SystemHealthInfo,
 } from '../types/ipc';
 
@@ -295,8 +299,120 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </section>
         </div>
 
-        {/* Right 5 Cols: Emergency BRB Slate, Live Preview & Custom FFmpeg Flags */}
+        {/* Right 5 Cols: Post-Stream Auto Sleep/Shutdown, Emergency BRB Slate, Live Preview & Custom FFmpeg Flags */}
         <div className="lg:col-span-5 space-y-5">
+          {/* Post-Stream Auto Sleep / Auto Shut Down Card */}
+          <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+              <div className="flex items-center gap-2">
+                <Power className="w-4 h-4 text-[#FF0000]" />
+                <h2 className="text-sm font-semibold text-zinc-100">
+                  Post-Stream Power Automation (Auto Sleep / Shut Down)
+                </h2>
+              </div>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-300 uppercase">
+                {health.platform} Ready
+              </span>
+            </div>
+
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Automatically put your computer to sleep, shut it down, or close LocalStreamer after
+              your late-night broadcast reaches EOF (Single or Sequential mode). Includes a safety
+              countdown modal so you can cancel anytime.
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              {(
+                [
+                  {
+                    id: 'none',
+                    label: 'Keep System Awake',
+                    desc: 'Do nothing when stream finishes',
+                    icon: Eye,
+                  },
+                  {
+                    id: 'sleep',
+                    label: 'Auto Sleep / Suspend',
+                    desc: 'Suspend OS to RAM after EOF',
+                    icon: Moon,
+                  },
+                  {
+                    id: 'shutdown',
+                    label: 'Auto Shut Down OS',
+                    desc: 'Power off machine completely',
+                    icon: Power,
+                  },
+                  {
+                    id: 'quit-app',
+                    label: 'Quit LocalStreamer',
+                    desc: 'Exit studio app cleanly',
+                    icon: LogOut,
+                  },
+                ] as Array<{
+                  id: PostStreamPowerAction;
+                  label: string;
+                  desc: string;
+                  icon: React.ComponentType<{ className?: string }>;
+                }>
+              ).map((opt) => {
+                const Icon = opt.icon;
+                const active = (settings.postStreamAction || 'none') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateSettings({ postStreamAction: opt.id })}
+                    className={`p-3 rounded-lg border text-left transition cursor-pointer ${
+                      active
+                        ? opt.id === 'shutdown'
+                          ? 'bg-[#FF0000]/15 border-[#FF0000] text-zinc-100'
+                          : 'bg-[#3EA6FF]/15 border-[#3EA6FF] text-zinc-100'
+                        : 'bg-zinc-950/90 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span>{opt.label}</span>
+                      <Icon
+                        className={`w-3.5 h-3.5 ${
+                          active
+                            ? opt.id === 'shutdown'
+                              ? 'text-[#FF0000]'
+                              : 'text-[#3EA6FF]'
+                            : 'text-zinc-400'
+                        }`}
+                      />
+                    </div>
+                    <p className="text-[11px] text-zinc-400 mt-1 leading-snug">{opt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <div>
+                <label className="text-xs font-medium text-zinc-200 block">
+                  Safety Grace Countdown Delay
+                </label>
+                <span className="text-[11px] text-zinc-400">
+                  Time to cancel before OS Sleep / Shut Down executes
+                </span>
+              </div>
+              <select
+                value={settings.postStreamDelaySec || 60}
+                onChange={(e) =>
+                  onUpdateSettings({ postStreamDelaySec: Number(e.target.value) || 60 })
+                }
+                className="px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 font-mono cursor-pointer"
+              >
+                <option value={15}>15 seconds</option>
+                <option value={30}>30 seconds</option>
+                <option value={60}>60 seconds (Recommended)</option>
+                <option value={120}>2 minutes (120s)</option>
+                <option value={300}>5 minutes (300s)</option>
+              </select>
+            </div>
+          </section>
+
           {/* Emergency Panic BRB Slate Config */}
           <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-3.5">
             <div className="flex items-center gap-2 border-b border-zinc-800/80 pb-3">

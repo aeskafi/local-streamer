@@ -169,6 +169,8 @@ export const DEFAULT_SETTINGS: GlobalEngineSettings = {
   brbCustomVideoPath: null,
   enableLivePreviewThumbnails: true,
   previewIntervalSec: 3,
+  postStreamAction: 'none',
+  postStreamDelaySec: 60,
 };
 
 export const SEEDED_SESSION_HISTORY: BroadcastSessionRecord[] = [

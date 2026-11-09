@@ -4,16 +4,23 @@ import {
   AlertOctagon,
   AlertTriangle,
   Loader2,
+  LogOut,
+  Moon,
   Play,
+  Power,
   Radio,
   ShieldAlert,
   Skull,
   Square,
+  Timer,
   X,
 } from 'lucide-react';
 import {
+  GlobalEngineSettings,
   MediaItem,
   PlaylistMode,
+  PostStreamCountdownPayload,
+  PostStreamPowerAction,
   PreFlightSyncResult,
   StartBroadcastResponse,
   StreamDestination,
@@ -25,6 +32,8 @@ interface BottomActionBarProps {
   playlistMode: PlaylistMode;
   destinations: StreamDestination[];
   telemetry: TelemetrySnapshot;
+  settings?: GlobalEngineSettings;
+  postStreamCountdown?: PostStreamCountdownPayload | null;
   lastError: string | null;
   preFlightWarningPrompt: string | null;
   preFlightResult?: PreFlightSyncResult | null;
@@ -33,13 +42,25 @@ interface BottomActionBarProps {
   onStartBroadcast: (skipPreFlight?: boolean) => Promise<StartBroadcastResponse>;
   onStopBroadcast: (force?: boolean) => Promise<{ ok: boolean }>;
   onToggleBrbSlate: (active: boolean) => Promise<{ ok: boolean; brbActive: boolean }>;
+  onUpdateSettings?: (patch: Partial<GlobalEngineSettings>) => void;
+  onCancelPostStreamPower?: () => void;
+  onExecutePostStreamPowerNow?: (action: PostStreamPowerAction) => void;
 }
+
+const POST_STREAM_ACTION_LABELS: Record<PostStreamPowerAction, string> = {
+  none: 'Keep Awake',
+  sleep: 'Auto Sleep',
+  shutdown: 'Auto Shut Down',
+  'quit-app': 'Quit App',
+};
 
 export const BottomActionBar: React.FC<BottomActionBarProps> = ({
   playlist,
   playlistMode,
   destinations,
   telemetry,
+  settings,
+  postStreamCountdown,
   lastError,
   preFlightWarningPrompt,
   preFlightResult,
@@ -48,6 +69,9 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
   onStartBroadcast,
   onStopBroadcast,
   onToggleBrbSlate,
+  onUpdateSettings,
+  onCancelPostStreamPower,
+  onExecutePostStreamPowerNow,
 }) => {
   const [modalMode, setModalMode] = useState<'start' | 'stop' | null>(null);
 
@@ -56,6 +80,8 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
   const brbActive = Boolean(telemetry.brbActive);
   const enabledDestinations = destinations.filter((d) => d.enabled && d.rtmpUrl.trim().length > 0);
   const canStart = playlist.length > 0 && enabledDestinations.length > 0 && !isRunning && !isSyncing;
+  const activePostAction: PostStreamPowerAction = settings?.postStreamAction || 'none';
+  const activePostDelaySec = settings?.postStreamDelaySec || 60;
 
   const handleConfirmStart = async () => {
     setModalMode(null);
@@ -90,7 +116,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
               </button>
             </div>
           ) : (
-            <div className="text-[12px] text-[var(--yt-text-secondary)] flex items-center gap-3">
+            <div className="text-[12px] text-[var(--yt-text-secondary)] flex items-center gap-3 flex-wrap">
               <span>
                 Queue: <strong className="text-[var(--yt-text-primary)]">{playlist.length} videos</strong>
               </span>
@@ -103,6 +129,46 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
                 Targets:{' '}
                 <strong className="text-[#3EA6FF]">{enabledDestinations.length} enabled</strong>
               </span>
+              {onUpdateSettings && (
+                <>
+                  <span>•</span>
+                  <div className="flex items-center gap-1.5">
+                    {activePostAction === 'sleep' ? (
+                      <Moon className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                    ) : activePostAction === 'shutdown' ? (
+                      <Power className="w-3.5 h-3.5 text-[#FF0000]" />
+                    ) : activePostAction === 'quit-app' ? (
+                      <LogOut className="w-3.5 h-3.5 text-[#2BA640]" />
+                    ) : (
+                      <Timer className="w-3.5 h-3.5 text-[var(--yt-text-secondary)]" />
+                    )}
+                    <span>After stream:</span>
+                    <select
+                      aria-label="Post-Stream Power Action"
+                      value={activePostAction}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          postStreamAction: e.target.value as PostStreamPowerAction,
+                        })
+                      }
+                      className={`px-2 py-0.5 rounded-[4px] border text-[11px] font-semibold cursor-pointer transition-colors ${
+                        activePostAction === 'shutdown'
+                          ? 'bg-[#CC0000]/15 border-[#FF0000]/50 text-[#FF0000]'
+                          : activePostAction === 'sleep'
+                            ? 'bg-[#3EA6FF]/15 border-[#3EA6FF]/50 text-[#3EA6FF]'
+                            : activePostAction === 'quit-app'
+                              ? 'bg-[#2BA640]/15 border-[#2BA640]/50 text-[#2BA640]'
+                              : 'bg-[var(--yt-bg-surface)] border-[var(--yt-border-card)] text-[var(--yt-text-primary)]'
+                      }`}
+                    >
+                      <option value="none">Keep Awake</option>
+                      <option value="sleep">Auto Sleep ({activePostDelaySec}s)</option>
+                      <option value="shutdown">Auto Shut Down ({activePostDelaySec}s)</option>
+                      <option value="quit-app">Quit App ({activePostDelaySec}s)</option>
+                    </select>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -330,6 +396,42 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
                         </span>
                       </div>
                     </div>
+
+                    {onUpdateSettings && (
+                      <div className="p-3 rounded bg-zinc-950 border border-zinc-800 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-zinc-300 uppercase">
+                            After Stream Ends (Late-Night Power Automation)
+                          </span>
+                          <span className="text-[10px] text-zinc-400">
+                            Delay: {activePostDelaySec}s
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {(['none', 'sleep', 'shutdown', 'quit-app'] as const).map((act) => {
+                            const selected = activePostAction === act;
+                            return (
+                              <button
+                                key={act}
+                                type="button"
+                                onClick={() => onUpdateSettings({ postStreamAction: act })}
+                                className={`py-1.5 px-2 rounded text-[11px] font-semibold border transition cursor-pointer ${
+                                  selected
+                                    ? act === 'shutdown'
+                                      ? 'bg-rose-500/20 border-rose-500 text-rose-300'
+                                      : act === 'sleep'
+                                        ? 'bg-sky-500/20 border-sky-500 text-sky-300'
+                                        : 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
+                                    : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                                }`}
+                              >
+                                {POST_STREAM_ACTION_LABELS[act]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="px-5 py-3 bg-[#090c12] border-t border-zinc-800 flex items-center justify-end gap-2.5">
@@ -407,6 +509,137 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
                   </div>
                 </>
               )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Post-Stream Auto Sleep / Auto Shut Down Safety Countdown Modal */}
+      <AnimatePresence>
+        {postStreamCountdown?.active && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 font-sans"
+          >
+            <motion.div
+              initial={{ scale: 0.94, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.94, opacity: 0 }}
+              className="w-full max-w-lg rounded-[12px] bg-[#212121] border border-white/15 shadow-2xl overflow-hidden"
+            >
+              <div
+                className={`px-6 py-4 border-b border-white/10 flex items-center justify-between ${
+                  postStreamCountdown.action === 'shutdown'
+                    ? 'bg-[#CC0000]/20'
+                    : postStreamCountdown.action === 'sleep'
+                      ? 'bg-[#3EA6FF]/15'
+                      : 'bg-[#2BA640]/15'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  {postStreamCountdown.action === 'shutdown' ? (
+                    <Power className="w-5 h-5 text-[#FF0000]" />
+                  ) : postStreamCountdown.action === 'sleep' ? (
+                    <Moon className="w-5 h-5 text-[#3EA6FF]" />
+                  ) : (
+                    <LogOut className="w-5 h-5 text-[#2BA640]" />
+                  )}
+                  <h3 className="text-[16px] font-semibold text-white">
+                    {postStreamCountdown.action === 'shutdown'
+                      ? 'Post-Stream System Shut Down Scheduled'
+                      : postStreamCountdown.action === 'sleep'
+                        ? 'Post-Stream System Sleep / Suspend Scheduled'
+                        : 'Post-Stream Application Exit Scheduled'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={onCancelPostStreamPower}
+                  className="text-[#AAAAAA] hover:text-white cursor-pointer"
+                  title="Cancel and keep system awake"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-5">
+                <p className="text-[13px] text-[#AAAAAA] leading-relaxed">
+                  Broadcast queue reached end-of-file
+                  {postStreamCountdown.lastFile ? (
+                    <>
+                      {' '}
+                      (<strong className="text-white">{postStreamCountdown.lastFile}</strong>)
+                    </>
+                  ) : null}
+                  . Your operating system will automatically execute{' '}
+                  <strong className="text-white uppercase">
+                    {POST_STREAM_ACTION_LABELS[postStreamCountdown.action]}
+                  </strong>{' '}
+                  when the safety countdown finishes.
+                </p>
+
+                {/* Big Countdown Display + Progress Bar */}
+                <div className="p-4 rounded-[8px] bg-[#1F1F1F] border border-white/10 space-y-3 text-center">
+                  <div className="text-[11px] uppercase tracking-wider text-[#AAAAAA] font-medium">
+                    Executing in
+                  </div>
+                  <div className="yt-kpi-number font-mono text-white">
+                    {postStreamCountdown.remainingSec}
+                    <span className="text-[14px] font-normal text-[#AAAAAA] ml-1">seconds</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-700 ${
+                        postStreamCountdown.action === 'shutdown'
+                          ? 'bg-[#FF0000]'
+                          : postStreamCountdown.action === 'sleep'
+                            ? 'bg-[#3EA6FF]'
+                            : 'bg-[#2BA640]'
+                      }`}
+                      style={{
+                        width: `${Math.max(
+                          0,
+                          Math.min(
+                            100,
+                            (postStreamCountdown.remainingSec /
+                              Math.max(1, postStreamCountdown.totalDelaySec)) *
+                              100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-6 py-4 bg-[#181818] border-t border-white/10 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={onCancelPostStreamPower}
+                  className="yt-btn-secondary !px-5 !text-[13px] !border-white/25 hover:!bg-white/10"
+                >
+                  Cancel — Keep System Awake
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onExecutePostStreamPowerNow?.(postStreamCountdown.action)}
+                  className={`yt-btn-primary !px-5 !text-[13px] text-white ${
+                    postStreamCountdown.action === 'shutdown'
+                      ? 'bg-[#CC0000] hover:bg-[#FF0000]'
+                      : postStreamCountdown.action === 'sleep'
+                        ? 'bg-[#3EA6FF] hover:bg-[#3EA6FF]/90 !text-[#0D0D0D]'
+                        : 'bg-[#2BA640] hover:bg-[#2BA640]/90'
+                  }`}
+                >
+                  {postStreamCountdown.action === 'shutdown'
+                    ? 'Shut Down Now'
+                    : postStreamCountdown.action === 'sleep'
+                      ? 'Sleep System Now'
+                      : 'Quit App Now'}
+                </button>
+              </div>
             </motion.div>
           </motion.div>
         )}

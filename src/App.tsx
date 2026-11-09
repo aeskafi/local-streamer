@@ -76,6 +76,9 @@ export const App: React.FC = () => {
     stopBroadcast,
     toggleBrbSlate,
     clearLogs,
+    postStreamCountdown,
+    cancelPostStreamPowerAction,
+    executePowerActionNow,
   } = useStreamerTelemetry();
 
   const [connectWizard, setConnectWizard] = useState<{
@@ -164,6 +167,7 @@ export const App: React.FC = () => {
               audioLevels={audioLevels}
               logs={logs}
               commandPreview={commandPreview}
+              settings={settings}
               brbSlateTitle={settings.brbSlateTitle}
               brbSlateSubtitle={settings.brbSlateSubtitle}
               onAddViaDialog={addFilesViaDialog}
@@ -178,6 +182,7 @@ export const App: React.FC = () => {
               onRemoveDestination={removeDestination}
               onConfigureSchedule={configureSchedule}
               onUpdateMetadata={updateMetadata}
+              onUpdateSettings={updateSettings}
               onSavePreset={saveMetadataPreset}
               onLoadPreset={loadMetadataPreset}
               onDeletePreset={deleteMetadataPreset}
@@ -267,6 +272,8 @@ export const App: React.FC = () => {
         playlistMode={playlistMode}
         destinations={destinations}
         telemetry={telemetry}
+        settings={settings}
+        postStreamCountdown={postStreamCountdown}
         lastError={lastError}
         preFlightWarningPrompt={preFlightWarningPrompt}
         preFlightResult={preFlightResult}
@@ -275,6 +282,9 @@ export const App: React.FC = () => {
         onStartBroadcast={startBroadcast}
         onStopBroadcast={stopBroadcast}
         onToggleBrbSlate={toggleBrbSlate}
+        onUpdateSettings={updateSettings}
+        onCancelPostStreamPower={cancelPostStreamPowerAction}
+        onExecutePostStreamPowerNow={executePowerActionNow}
       />
     </div>
   );

@@ -16,6 +16,7 @@ import { buildFfmpegMultiStreamCommand } from './telemetryParser';
 import { LoopbackOAuthServer, decryptTokenPayload } from './auth/oauthServer';
 import { executePreFlightMetadataSync, searchTwitchCategoriesCatalog } from './preFlightSync';
 import { reapplyYouTubeThumbnailWhenLive } from './platforms/youtube-api';
+import { executeSystemPowerAction } from './powerManager';
 import {
   BroadcastMetadata,
   BroadcastSessionRecord,
@@ -24,6 +25,8 @@ import {
   MediaItem,
   OAuthProvider,
   PersistedAppState,
+  PostStreamCountdownPayload,
+  PostStreamPowerAction,
   ScheduleConfig,
   StartBroadcastPayload,
   StartBroadcastResponse,
@@ -35,6 +38,13 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 let scheduleInterval: NodeJS.Timeout | null = null;
+let postStreamPowerInterval: NodeJS.Timeout | null = null;
+let postStreamCountdownState: PostStreamCountdownPayload = {
+  active: false,
+  action: 'none',
+  remainingSec: 0,
+  totalDelaySec: 60,
+};
 
 const ffmpegEngine = new FfmpegEngine();
 const oauthServer = new LoopbackOAuthServer();
@@ -689,6 +699,50 @@ function registerIpcHandlers(): void {
     );
   });
 
+  const stopPostStreamPowerCountdown = (notifyCancel = false) => {
+    if (postStreamPowerInterval) {
+      clearInterval(postStreamPowerInterval);
+      postStreamPowerInterval = null;
+    }
+    if (postStreamCountdownState.active) {
+      postStreamCountdownState = {
+        ...postStreamCountdownState,
+        active: false,
+        remainingSec: 0,
+      };
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('power:countdown', postStreamCountdownState);
+      }
+      if (notifyCancel) {
+        emitApiLog(
+          '[Power Manager] Post-stream Auto Sleep / Auto Shut Down countdown cancelled by user.',
+          'api'
+        );
+      }
+    }
+  };
+
+  const triggerSystemPowerAction = (action: PostStreamPowerAction) => {
+    stopPostStreamPowerCountdown(false);
+    const res = executeSystemPowerAction(action, {
+      onLog: emitApiLog,
+      onQuitApp: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    });
+    return { ok: res.ok, error: res.error };
+  };
+
+  ipcMain.handle('power:cancelCountdown', () => {
+    stopPostStreamPowerCountdown(true);
+    return { ok: true };
+  });
+
+  ipcMain.handle('power:executeNow', (_event, action: PostStreamPowerAction) => {
+    return triggerSystemPowerAction(action);
+  });
+
   // Forward real-time telemetry, logs, and session records from FfmpegEngine to Renderer
   ffmpegEngine.on('telemetry', (snapshot: TelemetrySnapshot) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -719,10 +773,69 @@ function registerIpcHandlers(): void {
   });
 
   ffmpegEngine.on('eof', ({ lastFile }: { lastFile: string }) => {
+    const currentSettings = stateStore.getState().settings;
+    const action: PostStreamPowerAction = currentSettings.postStreamAction || 'none';
+    const delaySec = Math.max(5, Math.min(600, Number(currentSettings.postStreamDelaySec) || 60));
+
+    if (action === 'none') {
+      showNativeNotification(
+        'Broadcast Completed (EOF)',
+        `Finished streaming "${lastFile}". All RTMP connections closed cleanly.`
+      );
+      return;
+    }
+
+    const actionLabel =
+      action === 'sleep'
+        ? 'System Sleep / Suspend'
+        : action === 'shutdown'
+          ? 'System Shut Down'
+          : 'Quit LocalStreamer Studio';
+
     showNativeNotification(
-      'Broadcast Completed (EOF)',
-      `Finished streaming "${lastFile}". All RTMP connections closed cleanly.`
+      `Broadcast Finished — ${actionLabel} in ${delaySec}s`,
+      `Finished "${lastFile}". Open LocalStreamer to cancel if you are still using your computer.`
     );
+    emitApiLog(
+      `[Power Manager] Broadcast reached EOF ("${lastFile}"). Initiating ${delaySec}s grace countdown before ${actionLabel}...`,
+      'api'
+    );
+
+    stopPostStreamPowerCountdown(false);
+    postStreamCountdownState = {
+      active: true,
+      action,
+      remainingSec: delaySec,
+      totalDelaySec: delaySec,
+      lastFile,
+    };
+
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.webContents.send('power:countdown', postStreamCountdownState);
+    }
+
+    postStreamPowerInterval = setInterval(() => {
+      if (!postStreamCountdownState.active) {
+        if (postStreamPowerInterval) clearInterval(postStreamPowerInterval);
+        postStreamPowerInterval = null;
+        return;
+      }
+
+      const nextRem = postStreamCountdownState.remainingSec - 1;
+      if (nextRem <= 0) {
+        triggerSystemPowerAction(action);
+        return;
+      }
+
+      postStreamCountdownState = {
+        ...postStreamCountdownState,
+        remainingSec: nextRem,
+      };
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('power:countdown', postStreamCountdownState);
+      }
+    }, 1000);
   });
 }
 
@@ -782,6 +895,7 @@ app.whenReady().then(async () => {
 app.on('before-quit', async () => {
   isQuitting = true;
   if (scheduleInterval) clearInterval(scheduleInterval);
+  if (postStreamPowerInterval) clearInterval(postStreamPowerInterval);
   oauthServer.stopServer();
   await ffmpegEngine.stopBroadcast(false);
 });

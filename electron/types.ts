@@ -256,6 +256,15 @@ export interface BroadcastSessionRecord {
 
 export type HardwareAccelMode = 'software' | 'nvenc' | 'vaapi' | 'qsv' | 'videotoolbox';
 export type AudioNormalizationMode = 'off' | 'ebur128' | 'compressor';
+export type PostStreamPowerAction = 'none' | 'sleep' | 'shutdown' | 'quit-app';
+
+export interface PostStreamCountdownPayload {
+  active: boolean;
+  action: PostStreamPowerAction;
+  remainingSec: number;
+  totalDelaySec: number;
+  lastFile?: string;
+}
 
 export interface GlobalEngineSettings {
   hardwareAccel: HardwareAccelMode;
@@ -270,6 +279,8 @@ export interface GlobalEngineSettings {
   brbCustomVideoPath: string | null;
   enableLivePreviewThumbnails: boolean;
   previewIntervalSec: number;
+  postStreamAction?: PostStreamPowerAction;
+  postStreamDelaySec?: number;
 }
 
 export interface PersistedAppState {
@@ -348,6 +359,9 @@ export interface ElectronBridgeAPI {
   // Pre-Flight & Metadata
   syncBroadcastMetadata: (metadata: BroadcastMetadata) => Promise<PreFlightSyncResult>;
   searchTwitchCategories: (query: string) => Promise<TwitchCategoryOption[]>;
+  // Post-Stream Power Management (Auto Sleep / Auto Shut Down)
+  cancelPostStreamPowerAction?: () => Promise<{ ok: boolean }>;
+  executePowerActionNow?: (action: PostStreamPowerAction) => Promise<{ ok: boolean; error?: string }>;
   // Subscriptions
   onTelemetry: (callback: (snapshot: TelemetrySnapshot) => void) => () => void;
   onLog: (callback: (entry: LogEntry) => void) => () => void;
@@ -357,4 +371,5 @@ export interface ElectronBridgeAPI {
   onAuthStateUpdated?: (callback: (accounts: Record<OAuthProvider, ConnectedAccount>) => void) => () => void;
   onPreviewFrame: (callback: (payload: PreviewFramePayload) => void) => () => void;
   onAudioLevels: (callback: (payload: AudioLevelsPayload) => void) => () => void;
+  onPostStreamPowerCountdown?: (callback: (payload: PostStreamCountdownPayload) => void) => () => void;
 }
