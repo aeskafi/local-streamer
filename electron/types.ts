@@ -379,6 +379,13 @@ export interface ElectronBridgeAPI {
   // Post-Stream Power Management (Auto Sleep / Auto Shut Down)
   cancelPostStreamPowerAction?: () => Promise<{ ok: boolean }>;
   executePowerActionNow?: (action: PostStreamPowerAction) => Promise<{ ok: boolean; error?: string }>;
+  // Window & Application Lifecycle (Fullscreen, Minimize,Backup/Restore, Quit)
+  quitApplication?: () => Promise<{ ok: boolean }>;
+  toggleFullscreen?: () => Promise<{ ok: boolean; isFullScreen: boolean }>;
+  getWindowState?: () => Promise<{ isFullScreen: boolean; isMaximized: boolean }>;
+  minimizeWindow?: () => Promise<{ ok: boolean }>;
+  exportConfigBundle?: () => Promise<{ ok: boolean; path?: string; error?: string }>;
+  importConfigBundle?: () => Promise<{ ok: boolean; state?: PersistedAppState; error?: string }>;
   // Subscriptions
   onTelemetry: (callback: (snapshot: TelemetrySnapshot) => void) => () => void;
   onLog: (callback: (entry: LogEntry) => void) => () => void;

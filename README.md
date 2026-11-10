@@ -68,11 +68,11 @@ Defined in [`src/index.css`](src/index.css), [`SystemHeader.tsx`](src/components
 
 ### 3. Master Layout & Core Components
 - **Global App Header (`56px` fixed height — [`SystemHeader.tsx`](src/components/SystemHeader.tsx)):**
-  - `40×40px` circular hamburger button, YouTube Studio play badge, centered global studio search bar (`max-width: 520px`, `border-radius: 8px`) with instant queue filtering, Stream Health pill (`EXCELLENT / GOOD / NO DATA`), Broadcast State badge (`READY / LIVE / ENDED`), `36px`-high `18px`-radius **Create** and **Go Live** pill buttons, `40×40px` circular utility icons (`Help`, `Notifications`, `Theme`), and `32×32px` user avatar with channel switcher popover.
+  - `40×40px` circular hamburger button, YouTube Studio play badge, centered global studio search bar (`max-width: 520px`, `border-radius: 8px`) with instant queue filtering, Stream Health pill (`EXCELLENT / GOOD / NO DATA`), Broadcast State badge (`READY / LIVE / ENDED`), `36px`-high `18px`-radius **Create** and **Go Live** pill buttons, `40×40px` circular utility icons (`Help`, `Notifications`, `Theme`, `Fullscreen Toggle F11`), and `32×32px` user avatar with channel switcher, keyboard shortcuts (`?`), and **Exit LocalStreamer Studio (`Ctrl+Q`)** menu.
 - **Collapsible Left Navigation Drawer (`256px` expanded / `72px` collapsed — [`StudioSidebar.tsx`](src/components/StudioSidebar.tsx)):**
   - Top **Channel Identity Card** with centered `112×112px` circular avatar, `15px` bold channel name, and `12px` handle/subscriber count.
   - `40px`-high navigation items (`Dashboard`, `Content`, `Analytics`, `Comments & Logs`, `Subtitles & Metadata`, `Stream Keys & OAuth`) with `20×20px` icons, `24px` icon margin, and `#FF0000` left accent indicator bar.
-  - Fixed bottom footer entries for `Settings` and `Send feedback`.
+  - Fixed bottom footer entries for `Settings`, `Send feedback`, and **`Exit Studio` (`Ctrl+Q`)** with a fullscreen-safe confirmation & OS Sleep/Shutdown modal.
 - **Studio Data Tables ([`PlaylistManager.tsx`](src/components/PlaylistManager.tsx) & [`AnalyticsView.tsx`](src/views/AnalyticsView.tsx)):**
   - `48px` sticky Filter Bar with `Filter` icon and removable `16px`-radius filter chips.
   - `48px` Table Header (`12px` medium weight) and `72px` minimum-height rows with **`100×56px` (16:9) thumbnails** (`border-radius: 4px`), bottom-right `rgba(0, 0, 0, 0.8)` duration timestamp badges, 2-line clamped `13px` titles, visibility status icons, and a **Hover Action Bar** (`Edit`, `Analytics`, `Comments/Logs`, `Delete`).

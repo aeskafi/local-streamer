@@ -743,6 +743,101 @@ function registerIpcHandlers(): void {
     return triggerSystemPowerAction(action);
   });
 
+  ipcMain.handle('app:quit', async () => {
+    isQuitting = true;
+    await ffmpegEngine.stopBroadcast(false);
+    app.quit();
+    return { ok: true };
+  });
+
+  ipcMain.handle('window:toggleFullscreen', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return { ok: false, isFullScreen: false };
+    }
+    const nextState = !mainWindow.isFullScreen();
+    mainWindow.setFullScreen(nextState);
+    return { ok: true, isFullScreen: mainWindow.isFullScreen() };
+  });
+
+  ipcMain.handle('window:getState', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return { isFullScreen: false, isMaximized: false };
+    }
+    return {
+      isFullScreen: mainWindow.isFullScreen(),
+      isMaximized: mainWindow.isMaximized(),
+    };
+  });
+
+  ipcMain.handle('window:minimize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.minimize();
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('config:export', async () => {
+    try {
+      const saveOpts: Electron.SaveDialogOptions = {
+        title: 'Export LocalStreamer Studio Configuration Backup',
+        defaultPath: `localstreamer-backup-${new Date().toISOString().slice(0, 10)}.json`,
+        filters: [{ name: 'JSON Backup (*.json)', extensions: ['json'] }],
+      };
+      const result = mainWindow
+        ? await dialog.showSaveDialog(mainWindow, saveOpts)
+        : await dialog.showSaveDialog(saveOpts);
+      if (result.canceled || !result.filePath) {
+        return { ok: false };
+      }
+      const state = stateStore.getState();
+      const safeExport = {
+        version: '1.0.0',
+        exportedAt: new Date().toISOString(),
+        playlistMode: state.playlistMode,
+        bufferGuard: state.bufferGuard,
+        destinations: state.destinations,
+        metadata: state.metadata,
+        metadataPresets: state.metadataPresets,
+        settings: state.settings,
+      };
+      fs.writeFileSync(result.filePath, JSON.stringify(safeExport, null, 2), 'utf-8');
+      return { ok: true, path: result.filePath };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Failed to export configuration' };
+    }
+  });
+
+  ipcMain.handle('config:import', async () => {
+    try {
+      const openOpts: Electron.OpenDialogOptions = {
+        title: 'Import LocalStreamer Studio Configuration Backup',
+        properties: ['openFile'],
+        filters: [{ name: 'JSON Backup (*.json)', extensions: ['json'] }],
+      };
+      const result = mainWindow
+        ? await dialog.showOpenDialog(mainWindow, openOpts)
+        : await dialog.showOpenDialog(openOpts);
+      if (result.canceled || !result.filePaths[0]) {
+        return { ok: false };
+      }
+      const raw = fs.readFileSync(result.filePaths[0], 'utf-8');
+      const parsed = JSON.parse(raw);
+      const patch: Partial<PersistedAppState> = {};
+      if (Array.isArray(parsed.destinations)) patch.destinations = parsed.destinations;
+      if (parsed.metadata && typeof parsed.metadata === 'object') patch.metadata = parsed.metadata;
+      if (Array.isArray(parsed.metadataPresets)) patch.metadataPresets = parsed.metadataPresets;
+      if (parsed.settings && typeof parsed.settings === 'object') patch.settings = parsed.settings;
+      if (parsed.playlistMode) patch.playlistMode = parsed.playlistMode;
+      const updated = stateStore.updateState(patch);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('state:updated', updated);
+      }
+      return { ok: true, state: updated };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Invalid backup JSON file' };
+    }
+  });
+
   // Forward real-time telemetry, logs, and session records from FfmpegEngine to Renderer
   ffmpegEngine.on('telemetry', (snapshot: TelemetrySnapshot) => {
     if (mainWindow && !mainWindow.isDestroyed()) {

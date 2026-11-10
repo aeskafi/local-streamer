@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertOctagon,
   Cpu,
+  Download,
   Eye,
   LogOut,
   Moon,
@@ -9,6 +10,7 @@ import {
   Settings2,
   Sliders,
   Terminal,
+  Upload,
   Volume2,
 } from 'lucide-react';
 import {
@@ -25,6 +27,9 @@ interface SettingsViewProps {
   health: SystemHealthInfo;
   commandPreview: string;
   onUpdateSettings: (patch: Partial<GlobalEngineSettings>) => void;
+  onExportConfig?: () => void;
+  onImportConfig?: () => void;
+  onRequestExitApp?: () => void;
 }
 
 const HW_ACCEL_OPTIONS: Array<{
@@ -147,6 +152,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   health,
   commandPreview,
   onUpdateSettings,
+  onExportConfig,
+  onImportConfig,
+  onRequestExitApp,
 }) => {
   const availableEncoders = health.availableEncoders || [];
 
@@ -623,6 +631,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <pre className="font-mono text-xs text-emerald-300 whitespace-pre-wrap break-all leading-relaxed">
                 {commandPreview}
               </pre>
+            </div>
+          </section>
+
+          {/* Studio Configuration Backup, Restore & Application Exit */}
+          <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-3.5">
+            <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+              <div className="flex items-center gap-2">
+                <Download className="w-4 h-4 text-[#3EA6FF]" />
+                <h2 className="text-sm font-semibold text-zinc-100">
+                  Studio Backup, Restore &amp; Application Lifecycle
+                </h2>
+              </div>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-400">
+                v1.0.0
+              </span>
+            </div>
+
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Export your RTMP destinations, metadata templates, and encoder profiles to a portable
+              JSON file, or safely exit LocalStreamer Studio when running in Fullscreen or Steam
+              Deck Gaming Mode.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={onExportConfig}
+                className="px-3.5 py-2.5 rounded-lg bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <Download className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                <span>Export Config</span>
+              </button>
+              <button
+                type="button"
+                onClick={onImportConfig}
+                className="px-3.5 py-2.5 rounded-lg bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <Upload className="w-3.5 h-3.5 text-[#2BA640]" />
+                <span>Import Config</span>
+              </button>
+              <button
+                type="button"
+                onClick={onRequestExitApp}
+                className="px-3.5 py-2.5 rounded-lg bg-[#CC0000]/15 hover:bg-[#CC0000]/25 border border-[#FF0000]/40 text-xs font-semibold text-[#FF0000] flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <LogOut className="w-3.5 h-3.5 text-[#FF0000]" />
+                <span>Exit Studio</span>
+              </button>
             </div>
           </section>
         </div>

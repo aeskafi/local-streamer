@@ -4,6 +4,7 @@ import {
   Film,
   KeyRound,
   LayoutDashboard,
+  LogOut,
   MessageSquareText,
   Settings,
   Subtitles,
@@ -28,6 +29,7 @@ interface StudioSidebarProps {
   onSelectControlRoomTab?: (tab: ControlRoomTab) => void;
   onToggleCollapse: () => void;
   onOpenChannelSettings?: () => void;
+  onRequestExitApp?: () => void;
 }
 
 interface StudioDrawerItem {
@@ -49,6 +51,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   onSelectTab,
   onSelectControlRoomTab,
   onOpenChannelSettings,
+  onRequestExitApp,
 }) => {
   const isLive = telemetry.state === 'live' || telemetry.state === 'starting';
   const ytAcc = accounts?.youtube;
@@ -282,6 +285,28 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
             <span className="yt-text-nav truncate text-[var(--yt-text-primary)]">
               Send feedback
             </span>
+          )}
+        </button>
+
+        {/* Market-Ready Exit Studio Button (Always accessible in Fullscreen / Steam Deck Gaming Mode) */}
+        <button
+          type="button"
+          onClick={onRequestExitApp}
+          title={collapsed ? 'Exit LocalStreamer Studio (Ctrl+Q)' : 'Safely quit LocalStreamer Studio'}
+          className="w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-left text-[#FF0000]/90 hover:bg-[#FF0000]/15 hover:text-[#FF0000] transition-colors cursor-pointer group"
+        >
+          <LogOut
+            className={`w-[20px] h-[20px] shrink-0 text-[#FF0000] ${
+              collapsed ? 'mx-auto' : 'mr-[24px]'
+            }`}
+          />
+          {!collapsed && (
+            <div className="flex items-center justify-between flex-1 min-w-0">
+              <span className="yt-text-nav truncate text-[#FF0000] font-medium">Exit Studio</span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)] text-[var(--yt-text-secondary)]">
+                Ctrl+Q
+              </span>
+            </div>
           )}
         </button>
       </div>

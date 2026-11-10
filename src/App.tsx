@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Keyboard, LogOut, Moon, Power, X } from 'lucide-react';
 import { SystemHeader } from './components/SystemHeader';
 import { StudioSidebar } from './components/StudioSidebar';
 import { BottomActionBar } from './components/BottomActionBar';
@@ -79,12 +80,64 @@ export const App: React.FC = () => {
     postStreamCountdown,
     cancelPostStreamPowerAction,
     executePowerActionNow,
+    quitApplication,
+    exportConfigBundle,
+    importConfigBundle,
   } = useStreamerTelemetry();
 
   const [connectWizard, setConnectWizard] = useState<{
     open: boolean;
     provider: OAuthProvider;
   }>({ open: false, provider: 'youtube' });
+  const [exitModalOpen, setExitModalOpen] = useState(false);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+
+  const isStreamingLive = telemetry.state === 'live' || telemetry.state === 'starting';
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'q') {
+        e.preventDefault();
+        setExitModalOpen(true);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        addFilesViaDialog();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+        e.preventDefault();
+        setActiveTab('settings');
+        return;
+      }
+      if (e.key === 'F11') {
+        e.preventDefault();
+        window.streamerAPI?.toggleFullscreen?.();
+        return;
+      }
+      if (e.key === 'Escape') {
+        setExitModalOpen(false);
+        setShortcutsModalOpen(false);
+        return;
+      }
+      if (!isInput && e.key === '?') {
+        e.preventDefault();
+        setShortcutsModalOpen((v) => !v);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [addFilesViaDialog, setActiveTab]);
 
   return (
     <div
@@ -121,6 +174,8 @@ export const App: React.FC = () => {
                 : 'youtube',
           })
         }
+        onRequestExitApp={() => setExitModalOpen(true)}
+        onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
       />
 
       {/* Middle Studio Layout: Left Collapsible Navigation Drawer (256px / 72px) + Main Work Area */}
@@ -145,6 +200,7 @@ export const App: React.FC = () => {
                   : 'youtube',
             })
           }
+          onRequestExitApp={() => setExitModalOpen(true)}
         />
 
         <main className="flex-1 overflow-hidden min-h-0 yt-canvas">
@@ -246,10 +302,159 @@ export const App: React.FC = () => {
               health={systemHealth}
               commandPreview={commandPreview}
               onUpdateSettings={updateSettings}
+              onExportConfig={exportConfigBundle}
+              onImportConfig={importConfigBundle}
+              onRequestExitApp={() => setExitModalOpen(true)}
             />
           )}
         </main>
       </div>
+
+      {/* Market-Ready Exit / Quit Studio Confirmation Modal */}
+      {exitModalOpen && (
+        <div className="fixed inset-0 z-[1200] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 font-sans">
+          <div className="w-full max-w-md rounded-[12px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-[var(--yt-border)] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <LogOut className="w-5 h-5 text-[#FF0000]" />
+                <h3 className="text-[16px] font-semibold text-[var(--yt-text-primary)]">
+                  Exit LocalStreamer Studio?
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExitModalOpen(false)}
+                className="text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {isStreamingLive ? (
+                <div className="p-3.5 rounded-[8px] bg-[#CC0000]/15 border border-[#FF0000]/50 text-[12px] text-[var(--yt-text-primary)] leading-relaxed">
+                  <strong className="text-[#FF0000] block mb-1 uppercase">
+                    Active Live Broadcast Detected
+                  </strong>
+                  You are currently streaming live. Exiting LocalStreamer Studio will cleanly flush
+                  and stop all active RTMP/RTMPS streams before closing.
+                </div>
+              ) : (
+                <p className="text-[13px] text-[var(--yt-text-secondary)] leading-relaxed">
+                  Are you sure you want to close LocalStreamer Studio? Your media queue, RTMP
+                  destinations, OAuth accounts, and studio settings are saved automatically.
+                </p>
+              )}
+
+              {/* Optional System Sleep / Shut Down Shortcuts for Fullscreen / Steam Deck Users */}
+              <div className="pt-2 border-t border-[var(--yt-border)] space-y-2">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--yt-text-secondary)]">
+                  System Power Shortcuts
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExitModalOpen(false);
+                      executePowerActionNow('sleep');
+                    }}
+                    className="px-3 py-2 rounded-[6px] bg-[var(--yt-bg-canvas)] hover:bg-[var(--yt-row-hover)] border border-[var(--yt-border)] text-[12px] text-[var(--yt-text-primary)] flex items-center justify-center gap-2 cursor-pointer transition"
+                  >
+                    <Moon className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                    <span>Sleep System</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExitModalOpen(false);
+                      executePowerActionNow('shutdown');
+                    }}
+                    className="px-3 py-2 rounded-[6px] bg-[var(--yt-bg-canvas)] hover:bg-[#CC0000]/20 border border-[var(--yt-border)] text-[12px] text-[var(--yt-text-primary)] flex items-center justify-center gap-2 cursor-pointer transition"
+                  >
+                    <Power className="w-3.5 h-3.5 text-[#FF0000]" />
+                    <span>Shut Down OS</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-[var(--yt-bg-header)] border-t border-[var(--yt-border)] flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setExitModalOpen(false)}
+                className="yt-btn-secondary !text-[13px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setExitModalOpen(false);
+                  quitApplication();
+                }}
+                className="yt-btn-primary bg-[#FF0000] hover:bg-[#CC0000] text-white !text-[13px] flex items-center gap-2"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{isStreamingLive ? 'Stop Stream & Exit Studio' : 'Exit Studio Now'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Studio Keyboard Shortcuts Reference Modal */}
+      {shortcutsModalOpen && (
+        <div className="fixed inset-0 z-[1200] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 font-sans">
+          <div className="w-full max-w-lg rounded-[12px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-[var(--yt-border)] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Keyboard className="w-5 h-5 text-[#3EA6FF]" />
+                <h3 className="text-[16px] font-semibold text-[var(--yt-text-primary)]">
+                  Studio Keyboard Shortcuts
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShortcutsModalOpen(false)}
+                className="text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-2.5 text-[13px]">
+              {[
+                { label: 'Add Local Video Files to Queue', keys: 'Ctrl + O' },
+                { label: 'Toggle Fullscreen / Windowed Mode', keys: 'F11' },
+                { label: 'Open Studio Encoder & Power Settings', keys: 'Ctrl + ,' },
+                { label: 'Show Keyboard Shortcuts Reference', keys: '?' },
+                { label: 'Stop Active Broadcast Pipeline', keys: 'Ctrl + Shift + S' },
+                { label: 'Exit / Quit LocalStreamer Studio', keys: 'Ctrl + Q' },
+              ].map((item) => (
+                <div
+                  key={item.keys}
+                  className="flex items-center justify-between py-2 px-3 rounded-[6px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]"
+                >
+                  <span className="text-[var(--yt-text-primary)]">{item.label}</span>
+                  <kbd className="px-2 py-0.5 rounded bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] font-mono text-[11px] text-[#3EA6FF]">
+                    {item.keys}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+
+            <div className="px-5 py-3 bg-[var(--yt-bg-header)] border-t border-[var(--yt-border)] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShortcutsModalOpen(false)}
+                className="yt-btn-secondary !text-[13px]"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 3-Path Guided Channel Connection Wizard Modal */}
       <ChannelConnectWizardModal

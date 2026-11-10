@@ -1224,6 +1224,78 @@ export function useStreamerTelemetry() {
     return { ok: true };
   }, []);
 
+  const quitApplication = useCallback(async () => {
+    const api = window.streamerAPI;
+    if (api && api.quitApplication) {
+      return api.quitApplication();
+    }
+    if (api && api.executePowerActionNow) {
+      return api.executePowerActionNow('quit-app');
+    }
+    window.close();
+    return { ok: true };
+  }, []);
+
+  const exportConfigBundle = useCallback(async () => {
+    const api = window.streamerAPI;
+    if (api && api.exportConfigBundle) {
+      const res = await api.exportConfigBundle();
+      if (res.ok && res.path) {
+        pushToast('Configuration Exported', `Saved studio backup to ${res.path}`, 'success');
+      } else if (res.error) {
+        pushToast('Export Failed', res.error, 'warning');
+      }
+      return res;
+    }
+    // Browser / Fallback JSON download
+    const blob = new Blob(
+      [
+        JSON.stringify(
+          {
+            version: '1.0.0',
+            exportedAt: new Date().toISOString(),
+            playlistMode,
+            bufferGuard,
+            destinations,
+            metadata,
+            metadataPresets,
+            settings,
+          },
+          null,
+          2
+        ),
+      ],
+      { type: 'application/json' }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `localstreamer-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushToast('Configuration Exported', 'Downloaded studio configuration JSON.', 'success');
+    return { ok: true };
+  }, [playlistMode, bufferGuard, destinations, metadata, metadataPresets, settings, pushToast]);
+
+  const importConfigBundle = useCallback(async () => {
+    const api = window.streamerAPI;
+    if (api && api.importConfigBundle) {
+      const res = await api.importConfigBundle();
+      if (res.ok && res.state) {
+        applyHydratedState(res.state);
+        pushToast(
+          'Configuration Restored',
+          'Imported destinations, metadata presets, and studio settings.',
+          'success'
+        );
+      } else if (res.error) {
+        pushToast('Import Failed', res.error, 'warning');
+      }
+      return res;
+    }
+    return { ok: false };
+  }, [applyHydratedState, pushToast]);
+
   const destinationsWithLiveStatus: StreamDestination[] = destinations.map((d) => {
     const liveStatus: DestinationStatus | undefined = telemetry.destinations[d.id];
     return {
@@ -1300,5 +1372,8 @@ export function useStreamerTelemetry() {
     postStreamCountdown,
     cancelPostStreamPowerAction,
     executePowerActionNow,
+    quitApplication,
+    exportConfigBundle,
+    importConfigBundle,
   };
 }

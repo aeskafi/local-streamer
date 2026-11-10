@@ -54,6 +54,14 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
   cancelPostStreamPowerAction: () => ipcRenderer.invoke('power:cancelCountdown'),
   executePowerActionNow: (action: PostStreamPowerAction) => ipcRenderer.invoke('power:executeNow', action),
 
+  // Window & Application Lifecycle (Fullscreen, Minimize, Backup/Restore, Quit)
+  quitApplication: () => ipcRenderer.invoke('app:quit'),
+  toggleFullscreen: () => ipcRenderer.invoke('window:toggleFullscreen'),
+  getWindowState: () => ipcRenderer.invoke('window:getState'),
+  minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
+  exportConfigBundle: () => ipcRenderer.invoke('config:export'),
+  importConfigBundle: () => ipcRenderer.invoke('config:import'),
+
   // Subscriptions
   onTelemetry: (callback: (snapshot: TelemetrySnapshot) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: TelemetrySnapshot) => callback(snapshot);

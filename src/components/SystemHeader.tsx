@@ -1,9 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   HelpCircle,
+  Keyboard,
   Loader2,
+  LogOut,
+  Maximize2,
   Menu,
+  Minimize2,
   Moon,
   Play,
   Radio,
@@ -47,6 +51,8 @@ interface SystemHeaderProps {
   onNavigateTab?: (tab: StudioNavTab, subTab?: ControlRoomTab) => void;
   searchQuery?: string;
   onSearchQueryChange?: (q: string) => void;
+  onRequestExitApp?: () => void;
+  onOpenShortcutsModal?: () => void;
 }
 
 export const SystemHeader: React.FC<SystemHeaderProps> = ({
@@ -65,12 +71,38 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
   onNavigateTab,
   searchQuery = '',
   onSearchQueryChange,
+  onRequestExitApp,
+  onOpenShortcutsModal,
 }) => {
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [helpMenuOpen, setHelpMenuOpen] = useState(false);
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState('');
+  const [isFullScreen, setIsFullScreen] = useState(false);
+
+  useEffect(() => {
+    const api = window.streamerAPI;
+    if (api && api.getWindowState) {
+      api.getWindowState().then((st) => setIsFullScreen(Boolean(st?.isFullScreen))).catch(() => {});
+    }
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    const api = window.streamerAPI;
+    if (api && api.toggleFullscreen) {
+      const res = await api.toggleFullscreen();
+      if (res.ok) {
+        setIsFullScreen(res.isFullScreen);
+      }
+      return;
+    }
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().then(() => setIsFullScreen(true)).catch(() => {});
+    } else {
+      document.exitFullscreen?.().then(() => setIsFullScreen(false)).catch(() => {});
+    }
+  };
 
   const effectiveSearch = onSearchQueryChange ? searchQuery : localSearch;
   const setEffectiveSearch = (val: string) => {
@@ -427,6 +459,24 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                   </span>
                 </div>
               </div>
+              <div className="pt-2 border-t border-[var(--yt-border)] flex flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHelpMenuOpen(false);
+                    onOpenShortcutsModal?.();
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded text-left text-[12px] text-[var(--yt-text-primary)] yt-row-hover flex items-center justify-between cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Keyboard className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                    <span>Keyboard Shortcuts</span>
+                  </span>
+                  <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
+                    ?
+                  </kbd>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -472,6 +522,17 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
           title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
         >
           {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+        </button>
+
+        {/* Fullscreen / Windowed Toggle Button (Essential for Steam Deck & Fullscreen Studio) */}
+        <button
+          type="button"
+          onClick={handleToggleFullscreen}
+          className="yt-icon-btn hidden sm:inline-flex"
+          title={isFullScreen ? 'Exit Fullscreen (F11)' : 'Enter Fullscreen (F11)'}
+          aria-label="Toggle Fullscreen"
+        >
+          {isFullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
         </button>
 
         {/* User Avatar (32x32px circle with profile menu popover) */}
@@ -569,6 +630,58 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                     <Moon className="w-4 h-4 text-[var(--yt-text-secondary)]" />
                   )}
                   <span>Appearance: {theme === 'dark' ? 'Dark theme' : 'Light theme'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    handleToggleFullscreen();
+                  }}
+                  className="w-full px-4 py-2 text-left text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center justify-between cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    {isFullScreen ? (
+                      <Minimize2 className="w-4 h-4 text-[var(--yt-text-secondary)]" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4 text-[var(--yt-text-secondary)]" />
+                    )}
+                    <span>{isFullScreen ? 'Exit Fullscreen' : 'Fullscreen Mode'}</span>
+                  </span>
+                  <span className="text-[11px] font-mono text-[var(--yt-text-secondary)]">F11</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    onOpenShortcutsModal?.();
+                  }}
+                  className="w-full px-4 py-2 text-left text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center justify-between cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Keyboard className="w-4 h-4 text-[var(--yt-text-secondary)]" />
+                    <span>Keyboard Shortcuts</span>
+                  </span>
+                  <span className="text-[11px] font-mono text-[var(--yt-text-secondary)]">?</span>
+                </button>
+              </div>
+
+              {/* Market-Ready Quit / Exit Application Footer in Profile Dropdown */}
+              <div className="pt-1 mt-1 border-t border-[var(--yt-border)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    onRequestExitApp?.();
+                  }}
+                  className="w-full px-4 py-2.5 text-left text-[13px] font-medium text-[#FF0000] hover:bg-[#FF0000]/15 flex items-center justify-between cursor-pointer transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <LogOut className="w-4 h-4 text-[#FF0000]" />
+                    <span>Exit LocalStreamer Studio</span>
+                  </span>
+                  <span className="text-[11px] font-mono text-[var(--yt-text-secondary)]">
+                    Ctrl+Q
+                  </span>
                 </button>
               </div>
             </div>
