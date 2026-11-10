@@ -332,6 +332,77 @@ export const PREVIEW_PIPE_VF = 'fps=2,scale=320:180:force_original_aspect_ratio=
 export const ASTATS_METADATA_FILTER =
   'astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.Peak_level:file=-';
 
+export interface PlatformBitratePolicy {
+  effectiveVideoBitrateKbps: number;
+  maxSafeVideoBitrateKbps: number;
+  limitingPlatform: 'twitch' | 'kick' | 'youtube' | 'custom';
+  requiresTranscodeForCap: boolean;
+  advisoryMessage?: string;
+}
+
+/**
+ * Computes the safe video bitrate ceiling across all enabled RTMP/RTMPS destinations:
+ * - Twitch: 6000 kbps official recommended CBR ceiling (8000 kbps hard ceiling before Error 2000)
+ * - Kick (AWS IVS RTMPS): 8000 kbps hard CBR ceiling
+ * - YouTube Live: up to 51000 kbps (8000-12000 kbps recommended for 1080p60, 18000+ for 1440p60/4K)
+ */
+export function resolvePlatformBitratePolicy(
+  destinations: StreamDestination[],
+  requestedBitrateKbps = 6000,
+  sourceVideoBitrateKbps = 0,
+  enforcePlatformCap = true
+): PlatformBitratePolicy {
+  const enabled = destinations.filter((d) => d.enabled && d.rtmpUrl.trim().length > 0);
+  const hasTwitch = enabled.some(
+    (d) => d.platform === 'twitch' || /twitch\.tv/i.test(d.rtmpUrl)
+  );
+  const hasKick = enabled.some(
+    (d) => d.platform === 'kick' || /live-video\.net|kick\.com/i.test(d.rtmpUrl)
+  );
+  const hasYouTube = enabled.some(
+    (d) => d.platform === 'youtube' || /youtube\.com/i.test(d.rtmpUrl)
+  );
+
+  let maxSafeVideoBitrateKbps = 51000;
+  let limitingPlatform: PlatformBitratePolicy['limitingPlatform'] = hasYouTube
+    ? 'youtube'
+    : 'custom';
+
+  if (hasTwitch) {
+    maxSafeVideoBitrateKbps = 6000;
+    limitingPlatform = 'twitch';
+  } else if (hasKick) {
+    maxSafeVideoBitrateKbps = 8000;
+    limitingPlatform = 'kick';
+  }
+
+  const effectiveVideoBitrateKbps = enforcePlatformCap
+    ? Math.min(requestedBitrateKbps, maxSafeVideoBitrateKbps)
+    : requestedBitrateKbps;
+
+  // Twitch & Kick reject or drop Direct Copy (-c:v copy) streams when the source file exceeds ~8200 kbps
+  const hardIngestCeilingKbps = hasTwitch || hasKick ? 8200 : 51000;
+  const requiresTranscodeForCap =
+    enforcePlatformCap &&
+    (hasTwitch || hasKick) &&
+    sourceVideoBitrateKbps > hardIngestCeilingKbps;
+
+  let advisoryMessage: string | undefined;
+  if (requiresTranscodeForCap) {
+    advisoryMessage = `Source video is ${sourceVideoBitrateKbps} kbps, which exceeds ${limitingPlatform.toUpperCase()}'s ${maxSafeVideoBitrateKbps} kbps CBR ingest limit. Automatically transcoding at ${effectiveVideoBitrateKbps} kbps CBR so ${limitingPlatform.toUpperCase()} does not reject the stream.`;
+  } else if (enforcePlatformCap && requestedBitrateKbps > maxSafeVideoBitrateKbps) {
+    advisoryMessage = `Capped target video bitrate from ${requestedBitrateKbps} kbps to ${effectiveVideoBitrateKbps} kbps to comply with ${limitingPlatform.toUpperCase()} ingest limits.`;
+  }
+
+  return {
+    effectiveVideoBitrateKbps,
+    maxSafeVideoBitrateKbps,
+    limitingPlatform,
+    requiresTranscodeForCap,
+    advisoryMessage,
+  };
+}
+
 /**
  * Builds the complete FFmpeg CLI arguments array and readable string representation
  */
@@ -344,6 +415,8 @@ export function buildFfmpegMultiStreamCommand(
     audioStreamIndex?: number;
     streamLoop?: boolean;
     bufferGuard?: boolean;
+    forceTranscode?: boolean;
+    sourceBitrateKbps?: number;
     fps?: number;
     preRollSec?: number;
     postRollSec?: number;
@@ -359,6 +432,7 @@ export function buildFfmpegMultiStreamCommand(
   resolvedEncoder?: string;
   requestedEncoder?: string;
   fellBackToSoftware?: boolean;
+  bitratePolicy?: PlatformBitratePolicy;
 } {
   const realTeeArg = buildTeeMuxerArgument(destinations, false);
   const displayTeeArg = buildTeeMuxerArgument(destinations, options?.maskKeys ?? false);
@@ -369,7 +443,15 @@ export function buildFfmpegMultiStreamCommand(
   const seekArgs = seekSec > 0 ? ['-ss', String(seekSec)] : [];
   const settings = options?.settings;
 
-  const videoBitrate = settings?.videoBitrateKbps || 4500;
+  const requestedBitrate = settings?.videoBitrateKbps || 6000;
+  const enforceCap = settings?.enforcePlatformBitrateCap ?? false;
+  const bitratePolicy = resolvePlatformBitratePolicy(
+    destinations,
+    requestedBitrate,
+    options?.sourceBitrateKbps || 0,
+    enforceCap
+  );
+  const videoBitrate = bitratePolicy.effectiveVideoBitrateKbps;
   const audioBitrate = settings?.audioBitrateKbps || 160;
   const x264Preset = settings?.x264Preset || 'veryfast';
   const keyintSec = settings?.keyframeIntervalSec || 2;
@@ -386,6 +468,7 @@ export function buildFfmpegMultiStreamCommand(
   }
 
   const astatsSuffix = options?.enableAudioStats ? `,${ASTATS_METADATA_FILTER}` : '';
+  const shouldTranscodeForCap = Boolean(options?.forceTranscode || bitratePolicy.requiresTranscodeForCap);
 
   if (options?.bufferGuard && !options?.streamLoop) {
     const preSec = options.preRollSec ?? 3;
@@ -475,6 +558,94 @@ export function buildFfmpegMultiStreamCommand(
       resolvedEncoder: vCodec,
       requestedEncoder,
       fellBackToSoftware: fellBack,
+      bitratePolicy,
+    };
+  }
+
+  // Real-Time CBR Transcode Mode (when source bitrate exceeds Twitch/Kick CBR ceiling)
+  if (shouldTranscodeForCap) {
+    const targetFps = Math.max(15, Math.min(60, Math.round(options?.fps || 30)));
+    const gop = targetFps * keyintSec;
+    const afDirectDisplay = `${normFilter}aresample=async=1`;
+    const afDirectExec = `${afDirectDisplay}${astatsSuffix}`;
+    const encoderArgs: string[] =
+      vCodec === 'libx264'
+        ? ['-c:v', 'libx264', '-preset', x264Preset, '-tune', 'zerolatency']
+        : ['-c:v', vCodec];
+
+    const args: string[] = [
+      '-hide_banner',
+      '-re',
+      ...loopArgs,
+      ...seekArgs,
+      '-i',
+      filePath,
+      '-map',
+      '0:v:0',
+      '-map',
+      `0:a:${audioIdx}?`,
+      ...encoderArgs,
+      '-pix_fmt',
+      'yuv420p',
+      '-b:v',
+      `${videoBitrate}k`,
+      '-maxrate',
+      `${videoBitrate}k`,
+      '-bufsize',
+      `${videoBitrate * 2}k`,
+      '-g',
+      String(gop),
+      '-keyint_min',
+      String(gop),
+      '-c:a',
+      'aac',
+      '-b:a',
+      `${audioBitrate}k`,
+      '-ar',
+      '48000',
+      '-af',
+      afDirectExec,
+      '-flags',
+      '+global_header',
+    ];
+
+    if (settings?.customFfmpegFlags?.trim()) {
+      const extraFlags = settings.customFfmpegFlags.trim().split(/\s+/);
+      args.push(...extraFlags);
+    }
+
+    if (options?.includeProgressPipe) {
+      args.push('-progress', 'pipe:1');
+    }
+
+    args.push('-f', 'tee', realTeeArg);
+
+    if (options?.enablePreviewPipe) {
+      args.push(
+        '-map',
+        '0:v:0',
+        '-vf',
+        PREVIEW_PIPE_VF,
+        '-q:v',
+        '8',
+        '-an',
+        '-f',
+        'image2pipe',
+        '-vcodec',
+        'mjpeg',
+        'pipe:3'
+      );
+    }
+
+    const displayCommand = `ffmpeg -re ${loopDisplay}-i "${filePath}" -map 0:v:0 -map 0:a:${audioIdx}? ${encoderArgs.join(' ')} -b:v ${videoBitrate}k -maxrate ${videoBitrate}k -bufsize ${videoBitrate * 2}k -g ${gop} -c:a aac -b:a ${audioBitrate}k -af ${afDirectDisplay} -flags +global_header -f tee "${displayTeeArg}"`;
+
+    return {
+      args,
+      displayCommand,
+      resolvedEncoder: vCodec,
+      requestedEncoder,
+      fellBackToSoftware: fellBack,
+      bitratePolicy,
     };
   }
 
@@ -542,6 +713,7 @@ export function buildFfmpegMultiStreamCommand(
     resolvedEncoder: 'copy',
     requestedEncoder: 'copy',
     fellBackToSoftware: false,
+    bitratePolicy,
   };
 }
 

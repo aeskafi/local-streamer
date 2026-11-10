@@ -138,6 +138,29 @@ const YOUTUBE_CATEGORIES = [
   { id: '25', name: 'News & Politics' },
 ];
 
+const TWITCH_INGEST_PRESETS = [
+  { label: 'Global Auto-Select (Recommended)', url: 'rtmp://live.twitch.tv/app' },
+  { label: 'US East — Ashburn, VA (IAD05)', url: 'rtmp://iad05.contribute.live-video.net/app' },
+  { label: 'US Central — Chicago, IL (ORD02)', url: 'rtmp://ord02.contribute.live-video.net/app' },
+  { label: 'US West — Los Angeles, CA (LAX)', url: 'rtmp://lax.contribute.live-video.net/app' },
+  { label: 'EU Central — Frankfurt, DE (FRA02)', url: 'rtmp://fra02.contribute.live-video.net/app' },
+  { label: 'EU West — Amsterdam, NL (AMS02)', url: 'rtmp://ams02.contribute.live-video.net/app' },
+  { label: 'EU West — London, UK (LHR03)', url: 'rtmp://lhr03.contribute.live-video.net/app' },
+  { label: 'Asia — Singapore (SIN01)', url: 'rtmp://sin01.contribute.live-video.net/app' },
+  { label: 'Asia — Tokyo, JP (TYO05)', url: 'rtmp://tyo05.contribute.live-video.net/app' },
+];
+
+const KICK_CATEGORIES = [
+  'Games',
+  'Just Chatting',
+  'Slots & Casino',
+  'IRL',
+  'Music',
+  'Sports',
+  'Creative',
+  'Alternative',
+];
+
 function formatTotalSeconds(sec: number): string {
   if (!sec || sec <= 0) return '00:00:00';
   const hrs = Math.floor(sec / 3600);
@@ -1156,6 +1179,83 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                   </div>
                 </section>
 
+                {/* Kick Live Stream Settings & AWS IVS RTMPS Card */}
+                <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-3.5">
+                  <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Radio className="w-4 h-4 text-[#53FC18]" />
+                      <h3 className="text-sm font-semibold text-zinc-100">
+                        Kick Live Stream Details &amp; AWS IVS RTMPS
+                      </h3>
+                    </div>
+                    <a
+                      href="https://kick.com/dashboard/settings/stream"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-mono text-[#53FC18] hover:underline"
+                    >
+                      <span>Kick Dashboard</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-medium text-zinc-300 block mb-1">
+                        Kick Stream Category
+                      </label>
+                      <select
+                        value={metadata.kickCategoryName || 'Games'}
+                        onChange={(e) => onUpdateMetadata({ kickCategoryName: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 cursor-pointer"
+                      >
+                        {KICK_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-medium text-zinc-300 block mb-1">
+                        Stream Language
+                      </label>
+                      <select
+                        value={metadata.kickLanguage || 'English'}
+                        onChange={(e) => onUpdateMetadata({ kickLanguage: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 cursor-pointer"
+                      >
+                        <option value="English">English</option>
+                        <option value="Persian">Persian (فارسی)</option>
+                        <option value="Spanish">Spanish</option>
+                        <option value="Portuguese">Portuguese</option>
+                        <option value="German">German</option>
+                        <option value="French">French</option>
+                        <option value="Turkish">Turkish</option>
+                        <option value="Arabic">Arabic</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-zinc-400 bg-zinc-950 p-2.5 rounded-lg border border-zinc-800">
+                    <span>
+                      Max CBR Ingest: <strong className="text-[#53FC18]">8,000 kbps</strong> (1080p60, Keyframe 2s)
+                    </span>
+                    <label className="flex items-center gap-1.5 text-zinc-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(metadata.kickMatureContent)}
+                        onChange={(e) =>
+                          onUpdateMetadata({ kickMatureContent: e.target.checked })
+                        }
+                        className="accent-[#53FC18] w-3.5 h-3.5"
+                      />
+                      <span>18+ Mature Stream</span>
+                    </label>
+                  </div>
+                </section>
+
                 {/* Push Metadata Action Card */}
                 <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-4 space-y-3">
                   <button
@@ -1338,6 +1438,91 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                   </label>
 
                   {/* Post-Stream Power Automation (Auto Sleep / Auto Shut Down) */}
+                  {onUpdateSettings && (
+                    <div className="p-3.5 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                          <Gauge className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                          <span className="text-xs font-semibold text-zinc-100">
+                            Platform CBR Bitrate Optimizer (YouTube / Twitch / Kick)
+                          </span>
+                        </div>
+                        <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[#2BA640]">
+                          {settings?.videoBitrateKbps || 6000} kbps CBR
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400">
+                        YouTube supports 8,000–35,000+ kbps, Kick supports up to 8,000 kbps, and
+                        Twitch requires 6,000 kbps CBR. Auto-Cap keeps multi-streams within safe
+                        Twitch/Kick limits.
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        {(
+                          [
+                            {
+                              id: 'multistream-safe',
+                              label: 'Multi-Stream (6,000k)',
+                              kbps: 6000,
+                            },
+                            {
+                              id: 'twitch-1080p60',
+                              label: 'Twitch Max (6,000k)',
+                              kbps: 6000,
+                            },
+                            {
+                              id: 'kick-1080p60',
+                              label: 'Kick Max (8,000k)',
+                              kbps: 8000,
+                            },
+                            {
+                              id: 'youtube-1080p60',
+                              label: 'YouTube HD (10,000k)',
+                              kbps: 10000,
+                            },
+                          ] as const
+                        ).map((bp) => {
+                          const isCurrent =
+                            settings?.bitrateProfile === bp.id ||
+                            (!settings?.bitrateProfile && settings?.videoBitrateKbps === bp.kbps);
+                          return (
+                            <button
+                              key={bp.id}
+                              type="button"
+                              onClick={() =>
+                                onUpdateSettings({
+                                  bitrateProfile: bp.id,
+                                  videoBitrateKbps: bp.kbps,
+                                  keyframeIntervalSec: 2,
+                                })
+                              }
+                              className={`p-2 rounded-lg border text-center transition cursor-pointer text-[11px] font-semibold ${
+                                isCurrent
+                                  ? 'bg-[#3EA6FF]/15 border-[#3EA6FF] text-[#3EA6FF]'
+                                  : 'bg-zinc-900/70 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                              }`}
+                            >
+                              {bp.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <label className="flex items-center justify-between pt-1 text-[11px] text-zinc-300 cursor-pointer">
+                        <span>
+                          Auto-cap &amp; transcode videos &gt;8,000 kbps when Twitch or Kick is
+                          enabled
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={settings?.enforcePlatformBitrateCap ?? true}
+                          onChange={(e) =>
+                            onUpdateSettings({ enforcePlatformBitrateCap: e.target.checked })
+                          }
+                          className="accent-emerald-500 w-3.5 h-3.5"
+                        />
+                      </label>
+                    </div>
+                  )}
+
                   {onUpdateSettings && (
                     <div className="p-3.5 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2.5">
                       <div className="flex items-center justify-between">
@@ -1744,14 +1929,48 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                       </div>
 
                       <div>
-                        <label className="text-xs font-medium text-zinc-300 block mb-1">
-                          Stream URL (RTMP/RTMPS Ingestion Server)
-                        </label>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-xs font-medium text-zinc-300">
+                            Stream URL (RTMP/RTMPS Ingestion Server)
+                          </label>
+                          {dest.platform === 'twitch' && (
+                            <select
+                              aria-label="Twitch Regional Ingest Server"
+                              value={dest.rtmpUrl}
+                              onChange={(e) =>
+                                onUpdateDestination(dest.id, { rtmpUrl: e.target.value })
+                              }
+                              className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[11px] text-purple-300 cursor-pointer"
+                            >
+                              {TWITCH_INGEST_PRESETS.map((ing) => (
+                                <option key={ing.url} value={ing.url}>
+                                  {ing.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          {dest.platform === 'kick' && (
+                            <a
+                              href="https://kick.com/dashboard/settings/stream"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] text-[#53FC18] hover:underline"
+                            >
+                              <span>Get Kick RTMPS URL &amp; Key</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
                         <input
                           type="text"
                           value={dest.rtmpUrl}
                           onChange={(e) =>
                             onUpdateDestination(dest.id, { rtmpUrl: e.target.value })
+                          }
+                          placeholder={
+                            dest.platform === 'kick'
+                              ? 'rtmps://fa723fc1b171.global-contribute.live-video.net/app'
+                              : 'rtmp://...'
                           }
                           className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 font-mono text-xs text-zinc-100"
                         />

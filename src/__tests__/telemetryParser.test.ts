@@ -13,6 +13,7 @@ import {
   parseStderrLine,
   parseTimecodeToMs,
   PREVIEW_PIPE_VF,
+  resolvePlatformBitratePolicy,
   resolveVideoEncoder,
 } from '../../electron/telemetryParser';
 import { FfmpegEngine } from '../../electron/ffmpegEngine';
@@ -647,5 +648,90 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
       oauthLoopbackManager.setLogCallback(null);
       await new Promise<void>((resolve) => mockApiServer.close(() => resolve()));
     }
+  });
+
+  it('optimizes CBR bitrate caps across YouTube, Kick (8000k), and Twitch (6000k) and validates Kick RTMPS Pre-Flight', async () => {
+    const ytOnly: StreamDestination[] = [
+      {
+        id: 'yt',
+        platform: 'youtube',
+        name: 'YouTube Live',
+        rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+        streamKey: 'yt-key-1234',
+        enabled: true,
+        status: 'idle',
+      },
+    ];
+    const kickDest: StreamDestination = {
+      id: 'kick',
+      platform: 'kick',
+      name: 'Kick',
+      rtmpUrl: 'rtmp://fa723fc1b171.global-contribute.live-video.net/app',
+      streamKey: 'sk_us-east-1_kick_live_key_9988',
+      enabled: true,
+      status: 'idle',
+    };
+    const twitchDest: StreamDestination = {
+      id: 'tw',
+      platform: 'twitch',
+      name: 'Twitch',
+      rtmpUrl: 'rtmp://live.twitch.tv/app',
+      streamKey: 'live_12345_twitch_key',
+      enabled: true,
+      status: 'idle',
+    };
+
+    // 1. YouTube-only allows 12,000 kbps without capping and keeps -c:v copy even on 8,500 kbps source files
+    const ytPolicy = resolvePlatformBitratePolicy(ytOnly, 12000, 8500, true);
+    expect(ytPolicy.effectiveVideoBitrateKbps).toBe(12000);
+    expect(ytPolicy.maxSafeVideoBitrateKbps).toBe(51000);
+    expect(ytPolicy.requiresTranscodeForCap).toBe(false);
+
+    // 2. YouTube + Kick caps target CBR at 8,000 kbps (Kick AWS IVS limit)
+    const kickPolicy = resolvePlatformBitratePolicy([...ytOnly, kickDest], 12000, 8600, true);
+    expect(kickPolicy.effectiveVideoBitrateKbps).toBe(8000);
+    expect(kickPolicy.limitingPlatform).toBe('kick');
+    expect(kickPolicy.maxSafeVideoBitrateKbps).toBe(8000);
+    expect(kickPolicy.requiresTranscodeForCap).toBe(true);
+
+    // 3. Multi-stream with Twitch caps target CBR at 6,000 kbps and transcodes >8,200 kbps source files
+    const twitchPolicy = resolvePlatformBitratePolicy([ytOnly[0], kickDest, twitchDest], 10000, 8437, true);
+    expect(twitchPolicy.effectiveVideoBitrateKbps).toBe(6000);
+    expect(twitchPolicy.limitingPlatform).toBe('twitch');
+    expect(twitchPolicy.requiresTranscodeForCap).toBe(true);
+
+    const cappedCmd = buildFfmpegMultiStreamCommand('/videos/high_bitrate_obs.mp4', [twitchDest], {
+      bufferGuard: false,
+      sourceBitrateKbps: 8437,
+      settings: {
+        ...DEFAULT_SETTINGS,
+        videoBitrateKbps: 10000,
+        enforcePlatformBitrateCap: true,
+      },
+    });
+    expect(cappedCmd.args).toContain('libx264');
+    expect(cappedCmd.displayCommand).toContain('-b:v 6000k -maxrate 6000k -bufsize 12000k');
+
+    // 4. Kick Pre-Flight normalizes rtmp:// to rtmps://.../app and verifies Kick stream key
+    const kickPreFlight = await executePreFlightMetadataSync(
+      {
+        ...DEFAULT_METADATA,
+        kickCategoryName: 'Little Nightmares',
+        kickLanguage: 'English',
+      },
+      [kickDest],
+      {} as Record<OAuthProvider, ConnectedAccount>,
+      {
+        youtubeClientId: '',
+        youtubeClientSecret: '',
+        twitchClientId: '',
+        twitchClientSecret: '',
+        loopbackPort: 8989,
+      }
+    );
+    const kickRes = kickPreFlight.platformResults.find((r) => r.platform === 'kick');
+    expect(kickRes?.ok).toBe(true);
+    const updatedKick = kickPreFlight.updatedDestinations?.find((d) => d.platform === 'kick');
+    expect(updatedKick?.rtmpUrl).toBe('rtmps://fa723fc1b171.global-contribute.live-video.net/app');
   });
 });

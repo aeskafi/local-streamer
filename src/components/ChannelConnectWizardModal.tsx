@@ -439,15 +439,26 @@ export const ChannelConnectWizardModal: React.FC<ChannelConnectWizardModalProps>
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                     ) : (
-                      <a
-                        href="https://dev.twitch.tv/console/apps"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-purple-500 hover:bg-purple-400 text-zinc-950 font-bold text-xs uppercase tracking-wide transition shadow-sm"
-                      >
-                        <span>1. Open Twitch Developer Console</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href="https://twitchtokengenerator.com/quick/b9P8B7k1f2"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-purple-500 hover:bg-purple-400 text-zinc-950 font-bold text-xs uppercase tracking-wide transition shadow-sm"
+                        >
+                          <span>1. Open Twitch Token Generator</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                        <a
+                          href="https://dashboard.twitch.tv/settings/stream"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-semibold text-xs transition"
+                        >
+                          <span>Twitch Creator Dashboard (Stream Key)</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
                     )}
                   </div>
                 </div>

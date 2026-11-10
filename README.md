@@ -111,6 +111,13 @@ Implemented in [`electron/ffmpegEngine.ts`](electron/ffmpegEngine.ts) and [`elec
 
 - **Automatic Zero-CPU Direct Stream Copy (`-c:v copy`) for Long H.264 Videos (`> 2 min`):**
   - Prevents software `libx264` re-encoding bottlenecks on long 1080p60/1080p30 OBS recordings so streams run at rock-solid `1.0x` real-time speed with near-zero CPU load.
+- **Smart Platform CBR Bitrate Optimizer (YouTube vs. Kick vs. Twitch — [`resolvePlatformBitratePolicy`](electron/telemetryParser.ts)):**
+  - Automatically adapts target video bitrate and CBR protection to the active RTMP/RTMPS destinations:
+    | Platform | Recommended 1080p60 | Max Ingest Ceiling | Keyframe (`-g`) | Ingest Protocol & Behavior |
+    | :--- | :--- | :--- | :--- | :--- |
+    | **YouTube Live** | `8,000`–`12,000 kbps` (`18,000k` 1440p / `35,000k` 4K) | `51,000 kbps` | `2s` (`-g 60`) | `rtmp://a.rtmp.youtube.com/live2` — Google transcodes all streams (VP9/AV1), so `-c:v copy` works at any source bitrate. |
+    | **Kick** | `6,000`–`8,000 kbps` CBR | `8,000 kbps` CBR | `2s` (`-g 60`) | `rtmps://...global-contribute.live-video.net/app` (AWS IVS) — Auto-normalizes `rtmp://` to `rtmps://.../app` and caps CBR at `8,000 kbps`. |
+    | **Twitch** | `6,000 kbps` CBR (`1080p60`) | `6,000 kbps` (`8,000k` hard limit) | `2s` (`-g 60`) | Regional `rtmp://live-*.twitch.tv/app` — Auto-transcodes $>8,200\text{ kbps}$ source recordings down to `6,000 kbps` CBR to prevent Twitch **Error 2000**. |
 - **Synchronized `pipe:3` Confidence Monitor + `tpad` Buffer Guard (`<= 2 min` clips):**
   - Extracts `320×180` MJPEG preview frames at `2 FPS` over `pipe:3` while keeping `Output #0` (RTMP tee muxer) and `Output #1` (`pipe:3`) header-synchronized with zero frame-burst stalls.
 - **Smart Multi-Track OBS Audio Selection:**

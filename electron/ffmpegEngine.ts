@@ -599,12 +599,14 @@ export class FfmpegEngine extends EventEmitter {
       displayCommand,
       requestedEncoder,
       fellBackToSoftware,
+      bitratePolicy,
     } = buildFfmpegMultiStreamCommand(media.path, this.destinations, {
       includeProgressPipe: true,
       maskKeys: true,
       audioStreamIndex,
       streamLoop: useNativeLoop,
       bufferGuard: useBufferGuard,
+      sourceBitrateKbps: mediaBitrateKbps,
       fps: media.fps || 30,
       preRollSec: 3,
       postRollSec: 3,
@@ -614,6 +616,10 @@ export class FfmpegEngine extends EventEmitter {
       availableEncoders: this.getAvailableEncoders(),
       seekOffsetSec: this.resumeOffsetSec,
     });
+
+    if (bitratePolicy?.advisoryMessage && this.resumeOffsetSec === 0) {
+      this.emitLog('info', `[Bitrate Optimizer] ${bitratePolicy.advisoryMessage}`);
+    }
 
     if (fellBackToSoftware && requestedEncoder) {
       this.emitLog(

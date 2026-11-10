@@ -196,6 +196,11 @@ export interface BroadcastMetadata {
   twitchCategoryId: string;
   twitchCategoryName: string;
   twitchTags: string[];
+  // Kick Specifics
+  kickCategoryName?: string;
+  kickStreamTitle?: string;
+  kickLanguage?: string;
+  kickMatureContent?: boolean;
   // Pre-Flight Behavior
   enablePreFlightSync: boolean;
 }
@@ -213,8 +218,10 @@ export interface TwitchCategoryOption {
   boxArtUrl?: string;
 }
 
+export type PreFlightPlatformId = 'youtube' | 'twitch' | 'kick';
+
 export interface PreFlightPlatformResult {
-  platform: 'youtube' | 'twitch';
+  platform: PreFlightPlatformId;
   ok: boolean;
   httpStatus?: number;
   endpoint?: string;
@@ -257,6 +264,14 @@ export interface BroadcastSessionRecord {
 export type HardwareAccelMode = 'software' | 'nvenc' | 'vaapi' | 'qsv' | 'videotoolbox';
 export type AudioNormalizationMode = 'off' | 'ebur128' | 'compressor';
 export type PostStreamPowerAction = 'none' | 'sleep' | 'shutdown' | 'quit-app';
+export type BitrateProfileId =
+  | 'youtube-1080p60'
+  | 'youtube-1440p60'
+  | 'youtube-4k60'
+  | 'twitch-1080p60'
+  | 'kick-1080p60'
+  | 'multistream-safe'
+  | 'custom';
 
 export interface PostStreamCountdownPayload {
   active: boolean;
@@ -268,6 +283,8 @@ export interface PostStreamCountdownPayload {
 
 export interface GlobalEngineSettings {
   hardwareAccel: HardwareAccelMode;
+  bitrateProfile?: BitrateProfileId;
+  enforcePlatformBitrateCap?: boolean;
   videoBitrateKbps: number;
   audioBitrateKbps: number;
   x264Preset: 'ultrafast' | 'superfast' | 'veryfast' | 'faster' | 'fast';

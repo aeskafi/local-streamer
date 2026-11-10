@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   AudioNormalizationMode,
+  BitrateProfileId,
   GlobalEngineSettings,
   HardwareAccelMode,
   PostStreamPowerAction,
@@ -87,6 +88,57 @@ const AUDIO_NORM_OPTIONS: Array<{
     label: 'Broadcast Dynamic Range Compressor',
     filter: 'acompressor=threshold=-18dB:ratio=3:attack=20:release=250',
     desc: 'Tames sudden volume peaks and boosts quiet speech in pre-recorded videos',
+  },
+];
+
+const BITRATE_PROFILES: Array<{
+  id: BitrateProfileId;
+  label: string;
+  bitrateKbps: number;
+  badge: string;
+  desc: string;
+}> = [
+  {
+    id: 'multistream-safe',
+    label: 'Multi-Stream Universal (YouTube + Twitch + Kick)',
+    bitrateKbps: 6000,
+    badge: '6,000 kbps CBR',
+    desc: 'Best when streaming to YouTube, Twitch & Kick simultaneously without exceeding Twitch 6,000 kbps CBR limit.',
+  },
+  {
+    id: 'twitch-1080p60',
+    label: 'Twitch 1080p60 Official Max',
+    bitrateKbps: 6000,
+    badge: '6,000 kbps CBR',
+    desc: 'Strict 6,000 kbps CBR + 2s keyframe interval required by Twitch ingest servers.',
+  },
+  {
+    id: 'kick-1080p60',
+    label: 'Kick 1080p60 High Quality (AWS IVS)',
+    bitrateKbps: 8000,
+    badge: '8,000 kbps CBR',
+    desc: 'Kick AWS IVS RTMPS maximum 8,000 kbps CBR profile for sharp 1080p60 gameplay.',
+  },
+  {
+    id: 'youtube-1080p60',
+    label: 'YouTube 1080p60 High Bitrate',
+    bitrateKbps: 10000,
+    badge: '10,000 kbps CBR',
+    desc: 'YouTube Studio recommended 8,000–12,000 kbps range for crisp 1080p60.',
+  },
+  {
+    id: 'youtube-1440p60',
+    label: 'YouTube 1440p60 (2K QHD)',
+    bitrateKbps: 18000,
+    badge: '18,000 kbps CBR',
+    desc: 'YouTube Studio VP9/AV1 transcode tier for 2560×1440 60fps broadcasts.',
+  },
+  {
+    id: 'youtube-4k60',
+    label: 'YouTube 4K60 Ultra HD',
+    bitrateKbps: 35000,
+    badge: '35,000 kbps CBR',
+    desc: 'High-throughput 3840×2160 60fps master broadcast profile for YouTube.',
   },
 ];
 
@@ -186,6 +238,60 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               })}
             </div>
 
+            {/* Platform Bitrate Optimizer Presets (YouTube / Twitch / Kick) */}
+            <div className="pt-3 border-t border-zinc-800/80 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-zinc-200 uppercase tracking-wide">
+                  Platform Bitrate Profile (YouTube vs Twitch vs Kick)
+                </label>
+                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.enforcePlatformBitrateCap ?? true}
+                    onChange={(e) =>
+                      onUpdateSettings({ enforcePlatformBitrateCap: e.target.checked })
+                    }
+                    className="accent-emerald-500 w-3.5 h-3.5"
+                  />
+                  <span>Auto-cap CBR for Twitch (6,000k) &amp; Kick (8,000k)</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {BITRATE_PROFILES.map((prof) => {
+                  const isSelected =
+                    settings.bitrateProfile === prof.id ||
+                    (!settings.bitrateProfile && settings.videoBitrateKbps === prof.bitrateKbps);
+                  return (
+                    <button
+                      key={prof.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings({
+                          bitrateProfile: prof.id,
+                          videoBitrateKbps: prof.bitrateKbps,
+                          keyframeIntervalSec: 2,
+                        })
+                      }
+                      className={`p-3 rounded-lg border text-left transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#3EA6FF]/15 border-[#3EA6FF] text-zinc-100'
+                          : 'bg-zinc-950/80 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                        <span className="truncate">{prof.label}</span>
+                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[#2BA640] shrink-0">
+                          {prof.badge}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 mt-1 leading-snug">{prof.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Bitrate, Preset & Keyframe Interval Controls */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
               <div>
@@ -195,11 +301,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <input
                   type="number"
                   min={1000}
-                  max={25000}
+                  max={51000}
                   step={500}
                   value={settings.videoBitrateKbps}
                   onChange={(e) =>
-                    onUpdateSettings({ videoBitrateKbps: Number(e.target.value) || 4500 })
+                    onUpdateSettings({
+                      bitrateProfile: 'custom',
+                      videoBitrateKbps: Number(e.target.value) || 6000,
+                    })
                   }
                   className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100"
                 />

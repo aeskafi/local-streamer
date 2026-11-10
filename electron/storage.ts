@@ -66,6 +66,9 @@ export const DEFAULT_METADATA: BroadcastMetadata = {
   twitchCategoryId: '509670',
   twitchCategoryName: 'Science & Technology',
   twitchTags: ['LocalStreamer', 'FFmpeg', 'LiveCoding', '1080p60'],
+  kickCategoryName: 'Games',
+  kickLanguage: 'English',
+  kickMatureContent: false,
   enablePreFlightSync: true,
 };
 
@@ -158,7 +161,9 @@ export const DEFAULT_OAUTH_CREDENTIALS: OAuthClientCredentials = {
 
 export const DEFAULT_SETTINGS: GlobalEngineSettings = {
   hardwareAccel: 'software',
-  videoBitrateKbps: 4500,
+  bitrateProfile: 'multistream-safe',
+  enforcePlatformBitrateCap: true,
+  videoBitrateKbps: 6000,
   audioBitrateKbps: 160,
   x264Preset: 'veryfast',
   keyframeIntervalSec: 2,
