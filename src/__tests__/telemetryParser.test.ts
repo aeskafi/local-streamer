@@ -734,4 +734,65 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
     const updatedKick = kickPreFlight.updatedDestinations?.find((d) => d.platform === 'kick');
     expect(updatedKick?.rtmpUrl).toBe('rtmps://fa723fc1b171.global-contribute.live-video.net/app');
   });
+
+  it('gracefully connects YouTube Instant Connect token via zero-quota Google OAuth2 UserInfo when OAuth Playground shared quota returns HTTP 403 quotaExceeded', async () => {
+    const quotaMockServer = http.createServer((req, res) => {
+      const url = req.url || '/';
+      if (url.startsWith('/youtube/v3/channels')) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            error: {
+              code: 403,
+              message:
+                'The request cannot be completed because you have exceeded your <a href="/youtube/data/getting-started#quota">quota</a>.',
+              errors: [{ reason: 'quotaExceeded', domain: 'youtube.quota' }],
+            },
+          })
+        );
+        return;
+      }
+      if (url.startsWith('/oauth2/v3/userinfo')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            sub: 'google-sub-998877',
+            name: 'Deck Gamer Live',
+            email: 'deckgamer@gmail.com',
+            picture: 'https://lh3.googleusercontent.com/a/deckgamer',
+          })
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => quotaMockServer.listen(0, '127.0.0.1', () => resolve()));
+    const port = (quotaMockServer.address() as any).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      oauthLoopbackManager.setEndpointOverrides({
+        googleApiBaseUrl: base,
+        googleUserInfoUrl: `${base}/oauth2/v3/userinfo`,
+      });
+
+      const res = await oauthLoopbackManager.connectWithDirectAccessToken({
+        provider: 'youtube',
+        accessToken: 'ya29.a0AehfTOk4_playground_token',
+        existingStreamKey: 'h0f0-xxxx-yyyy-vxf',
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.account?.connected).toBe(true);
+      expect(res.account?.displayName).toBe('Deck Gamer Live');
+      expect(res.account?.handle).toBe('@deckgamer');
+      expect(res.discoveredStreamKey).toBe('h0f0-xxxx-yyyy-vxf');
+      expect(res.quotaWarning).toContain('shared public Client ID');
+    } finally {
+      oauthLoopbackManager.setEndpointOverrides(null);
+      await new Promise<void>((resolve) => quotaMockServer.close(() => resolve()));
+    }
+  });
 });

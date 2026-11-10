@@ -369,6 +369,7 @@ export interface ElectronBridgeAPI {
     discoveredClientId?: string;
     discoveredRtmpUrl?: string;
     discoveredStreamKey?: string;
+    quotaWarning?: string;
     error?: string;
   }>;
   disconnectOAuthAccount: (provider: OAuthProvider) => Promise<Record<OAuthProvider, ConnectedAccount>>;

@@ -36,6 +36,7 @@ interface ChannelConnectWizardModalProps {
   }) => Promise<{
     ok: boolean;
     account?: ConnectedAccount;
+    quotaWarning?: string;
     error?: string;
   }>;
   onStartBrowserOAuth: (provider: OAuthProvider) => Promise<{
@@ -86,6 +87,7 @@ export const ChannelConnectWizardModal: React.FC<ChannelConnectWizardModalProps>
   const [refreshTokenInput, setRefreshTokenInput] = useState('');
   const [isVerifyingToken, setIsVerifyingToken] = useState(false);
   const [tokenError, setTokenError] = useState<string | null>(null);
+  const [tokenQuotaWarning, setTokenQuotaWarning] = useState<string | null>(null);
   const [tokenSuccessAccount, setTokenSuccessAccount] = useState<ConnectedAccount | null>(null);
 
   // JSON Dropzone state
@@ -116,6 +118,7 @@ export const ChannelConnectWizardModal: React.FC<ChannelConnectWizardModalProps>
 
   const handleVerifyAndConnectToken = async () => {
     setTokenError(null);
+    setTokenQuotaWarning(null);
     setTokenSuccessAccount(null);
     setIsVerifyingToken(true);
     try {
@@ -126,6 +129,9 @@ export const ChannelConnectWizardModal: React.FC<ChannelConnectWizardModalProps>
       });
       if (res.ok && res.account) {
         setTokenSuccessAccount(res.account);
+        if (res.quotaWarning) {
+          setTokenQuotaWarning(res.quotaWarning);
+        }
         setAccessTokenInput('');
         setRefreshTokenInput('');
       } else {
@@ -410,6 +416,15 @@ export const ChannelConnectWizardModal: React.FC<ChannelConnectWizardModalProps>
                         Copy the <strong className="text-emerald-300">Access token</strong> (starts
                         with <code className="font-mono">ya29...</code>) and paste it below.
                       </li>
+                      <li>
+                        <strong className="text-amber-300">Pro Tip (Avoid HTTP 403 Quota Exceeded):</strong>{' '}
+                        OAuth Playground&apos;s default Client ID is shared by thousands of users and
+                        often hits its 10,000-unit daily limit. For your own dedicated 10,000 units/day,
+                        click the <strong className="text-zinc-100">⚙️ Gear icon</strong> (top-right of
+                        OAuth Playground) &rarr; check{' '}
+                        <strong className="text-zinc-100">&quot;Use your own OAuth credentials&quot;</strong>,
+                        or use <strong className="text-sky-300">Tab 2 (Drop client_secret.json)</strong>.
+                      </li>
                     </ol>
                   ) : (
                     <ol className="space-y-2 text-xs text-zinc-300 list-decimal list-inside leading-relaxed">
@@ -507,23 +522,41 @@ export const ChannelConnectWizardModal: React.FC<ChannelConnectWizardModalProps>
                   )}
 
                   {tokenSuccessAccount && (
-                    <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-500/50 flex items-center justify-between text-xs text-emerald-200">
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>
-                          Verified &amp; Connected:{' '}
-                          <strong>{tokenSuccessAccount.displayName}</strong> (
-                          {tokenSuccessAccount.handle} •{' '}
-                          {tokenSuccessAccount.subscriberOrFollowerCount})
-                        </span>
+                    <div className="space-y-2">
+                      <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-500/50 flex items-center justify-between text-xs text-emerald-200">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                          <span>
+                            Verified &amp; Connected:{' '}
+                            <strong>{tokenSuccessAccount.displayName}</strong> (
+                            {tokenSuccessAccount.handle} •{' '}
+                            {tokenSuccessAccount.subscriberOrFollowerCount})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={onClose}
+                          className="px-3 py-1 rounded bg-emerald-500 text-zinc-950 font-bold uppercase text-[11px] cursor-pointer"
+                        >
+                          Done
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={onClose}
-                        className="px-3 py-1 rounded bg-emerald-500 text-zinc-950 font-bold uppercase text-[11px] cursor-pointer"
-                      >
-                        Done
-                      </button>
+
+                      {tokenQuotaWarning && (
+                        <div className="p-3 rounded-lg bg-amber-950/60 border border-amber-500/50 flex items-start gap-2.5 text-xs text-amber-200 leading-relaxed">
+                          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                          <div className="space-y-1.5">
+                            <div>{tokenQuotaWarning}</div>
+                            <button
+                              type="button"
+                              onClick={() => setMethodTab('json-wizard')}
+                              className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-semibold text-[11px] cursor-pointer transition"
+                            >
+                              Switch to Tab 2: Set Up Dedicated 10,000 Quota/Day (client_secret.json) &rarr;
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
