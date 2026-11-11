@@ -107,6 +107,7 @@ const INITIAL_LAYOUT_PROFILES: SceneLayoutProfile[] = [
     canvasHeight: 1080,
     targetFps: 60,
     blurredBackgroundFill: false,
+    burnOverlaysIntoStream: false,
     snapToGrid: true,
     gridSizePercent: 2,
     assignedPlatforms: ['youtube', 'twitch', 'kick', 'steam', 'custom'],
@@ -183,6 +184,7 @@ const INITIAL_LAYOUT_PROFILES: SceneLayoutProfile[] = [
     canvasHeight: 1920,
     targetFps: 30,
     blurredBackgroundFill: true,
+    burnOverlaysIntoStream: true,
     snapToGrid: true,
     gridSizePercent: 2,
     assignedPlatforms: ['instagram'],
@@ -1507,14 +1509,21 @@ export function useStreamerTelemetry() {
 
   // --- Multi-Platform Chat Aggregator Actions ---
   const startChatAggregator = useCallback(
-    async (opts?: { twitchChannel?: string; youtubeBroadcastId?: string; enableDemoPulse?: boolean }) => {
+    async (opts?: {
+      twitchChannel?: string;
+      youtubeUrlOrId?: string;
+      youtubeBroadcastId?: string;
+      youtubeLiveChatId?: string;
+      steamBroadcastId?: string;
+      enableDemoPulse?: boolean;
+    }) => {
       const api = window.streamerAPI;
       if (api && api.startChatAggregator) {
         const status = await api.startChatAggregator(opts);
         setChatStatus(status);
         pushToast(
           'Live Chat Bus Connected',
-          `Aggregating real-time messages across Twitch${opts?.twitchChannel ? ` (#${opts.twitchChannel})` : ''}, YouTube Live, and Steam Broadcast.`,
+          `Aggregating real-time messages across Twitch${status.twitchChannel ? ` (#${status.twitchChannel})` : ''}, YouTube Live${status.youtubeVideoId ? ` (${status.youtubeVideoId})` : ''}, and Steam Broadcast.`,
           'success'
         );
         return;

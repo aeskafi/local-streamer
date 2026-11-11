@@ -46,8 +46,10 @@ interface LayoutDesignerViewProps {
   onAssignDestinationLayout: (destId: string, layoutProfileId: string) => void;
   onStartChatAggregator: (config: {
     twitchChannel?: string;
+    youtubeUrlOrId?: string;
     youtubeLiveChatId?: string;
     steamBroadcastId?: string;
+    enableDemoPulse?: boolean;
   }) => void;
   onStopChatAggregator: () => void;
   onSendSimulatedChat: (payload: {
@@ -96,10 +98,16 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
 
   // Chat simulator & aggregator input states
   const [twitchChannelInput, setTwitchChannelInput] = useState(
-    chatStatus.twitchChannel || 'localstreamer_tv'
+    chatStatus.twitchChannel || ''
+  );
+  const [youtubeUrlInput, setYoutubeUrlInput] = useState(
+    chatStatus.youtubeVideoId || chatStatus.youtubeLiveChatId || ''
   );
   const [steamBroadcastInput, setSteamBroadcastInput] = useState(
-    chatStatus.steamBroadcastId || '76561198000000000'
+    chatStatus.steamBroadcastId || ''
+  );
+  const [enableDemoPulse, setEnableDemoPulse] = useState<boolean>(
+    chatStatus.demoModeEnabled ?? false
   );
   const [simPlatform, setSimPlatform] = useState<ChatPlatformOrigin>('twitch');
   const [simUsername, setSimUsername] = useState('SteamDeck_Pro');
@@ -360,6 +368,24 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
                   />
                   <Sparkles className="w-3.5 h-3.5 text-[#E1306C]" />
                   <span>Blurred Fill</span>
+                </label>
+
+                <label
+                  className="flex items-center gap-1.5 text-xs text-[var(--yt-text-primary)] font-semibold cursor-pointer ml-2 px-2.5 py-1 rounded bg-[#2BA640]/15 border border-[#2BA640]/50"
+                  title="Burns the real-time live chat overlay & banner directly into the outgoing FFmpeg RTMP video stream using drawtext=reload=1 so viewers watching your pre-recorded broadcast see their live chat on-screen."
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(activeProfile.burnOverlaysIntoStream)}
+                    onChange={(e) =>
+                      onUpdateLayoutProfile({
+                        ...activeProfile,
+                        burnOverlaysIntoStream: e.target.checked,
+                      })
+                    }
+                    className="accent-[#2BA640]"
+                  />
+                  <span>Burn Live Chat &amp; Banner into Outgoing Stream</span>
                 </label>
               </div>
             </div>
@@ -811,7 +837,9 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
                   onClick={() =>
                     onStartChatAggregator({
                       twitchChannel: twitchChannelInput,
+                      youtubeUrlOrId: youtubeUrlInput,
                       steamBroadcastId: steamBroadcastInput,
+                      enableDemoPulse,
                     })
                   }
                   className="px-3 py-1 rounded-full bg-[#2BA640] text-zinc-950 text-[11px] font-bold cursor-pointer"
@@ -821,30 +849,57 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div className="space-y-2.5 text-xs">
               <div>
                 <label className="text-[11px] text-[var(--yt-text-secondary)] block mb-1">
-                  Twitch IRC Channel (wss/tls)
+                  YouTube Live Stream URL or Video ID (Auto-resolves active LiveChatId via connected OAuth)
                 </label>
                 <input
                   type="text"
-                  value={twitchChannelInput}
-                  onChange={(e) => setTwitchChannelInput(e.target.value)}
-                  placeholder="e.g. shroud or your_channel"
+                  value={youtubeUrlInput}
+                  onChange={(e) => setYoutubeUrlInput(e.target.value)}
+                  placeholder="https://www.youtube.com/watch?v=... or leave blank to auto-detect active live broadcast"
                   className="w-full px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100"
                 />
               </div>
-              <div>
-                <label className="text-[11px] text-[var(--yt-text-secondary)] block mb-1">
-                  Steam Broadcast ID / AppID
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="text-[11px] text-[var(--yt-text-secondary)] block mb-1">
+                    Twitch Channel URL or Username (Zero-Token IRC TLS)
+                  </label>
+                  <input
+                    type="text"
+                    value={twitchChannelInput}
+                    onChange={(e) => setTwitchChannelInput(e.target.value)}
+                    placeholder="https://twitch.tv/your_channel or username"
+                    className="w-full px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-[var(--yt-text-secondary)] block mb-1">
+                    Steam Broadcast URL / SteamID64 / AppID
+                  </label>
+                  <input
+                    type="text"
+                    value={steamBroadcastInput}
+                    onChange={(e) => setSteamBroadcastInput(e.target.value)}
+                    placeholder="Steam 64-bit ID or AppID"
+                    className="w-full px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <label className="flex items-center gap-2 text-[11px] text-[var(--yt-text-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enableDemoPulse}
+                    onChange={(e) => setEnableDemoPulse(e.target.checked)}
+                    className="accent-[#3EA6FF]"
+                  />
+                  <span>Include Demo Preview Messages (uncheck for 100% real live viewer chat only)</span>
                 </label>
-                <input
-                  type="text"
-                  value={steamBroadcastInput}
-                  onChange={(e) => setSteamBroadcastInput(e.target.value)}
-                  placeholder="Steam 64-bit ID or AppID"
-                  className="w-full px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100"
-                />
               </div>
             </div>
 

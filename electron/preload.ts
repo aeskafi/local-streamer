@@ -70,6 +70,7 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
   // Multi-Platform Chat Aggregator Bus
   startChatAggregator: (config?: {
     twitchChannel?: string;
+    youtubeUrlOrId?: string;
     youtubeBroadcastId?: string;
     youtubeLiveChatId?: string;
     steamBroadcastId?: string;

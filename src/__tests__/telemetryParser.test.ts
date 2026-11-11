@@ -32,7 +32,13 @@ import {
 } from '../../electron/preFlightSync';
 import { DEFAULT_LAYOUT_PROFILES, DEFAULT_METADATA, DEFAULT_SETTINGS } from '../../electron/storage';
 import { ConnectedAccount, OAuthProvider, StreamDestination } from '../../electron/types';
-import { MultiPlatformChatAggregator, parseTwitchIrcLine } from '../../electron/chatAggregator';
+import {
+  LIVE_CHAT_OVERLAY_FILE,
+  MultiPlatformChatAggregator,
+  parseTwitchChannelInput,
+  parseTwitchIrcLine,
+  parseYouTubeUrlOrId,
+} from '../../electron/chatAggregator';
 import { FrameBufferRingPool } from '../lib/sceneCompositor';
 
 describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
@@ -821,12 +827,24 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
       layoutProfileId: 'layout-horizontal-16x9',
     };
 
-    // 1. Verify 9:16 Vertical Layout Filter Builder (1080x1920 blurred background + centered video)
+    // 1. Verify 9:16 Vertical Layout Filter Builder (1080x1920 blurred background + centered video + live chat drawtext reload=1)
     const verticalProfile = DEFAULT_LAYOUT_PROFILES.find((p) => p.aspectRatio === '9:16')!;
     const vf = buildSceneLayoutVideoFilter(verticalProfile);
     expect(vf).toContain('scale=1080:1920:force_original_aspect_ratio=increase');
     expect(vf).toContain('boxblur=20:10');
-    expect(vf).toContain('overlay=(W-w)/2:(H-h)/2,format=yuv420p');
+    expect(vf).toContain('overlay=(W-w)/2:(H-h)/2');
+    expect(vf).toContain('reload=1');
+    expect(vf).toContain('format=yuv420p');
+
+    // Verify 16:9 Horizontal Layout with burnOverlaysIntoStream=true also burns live chat via drawtext=reload=1
+    const horizontalBurnProfile = {
+      ...DEFAULT_LAYOUT_PROFILES.find((p) => p.aspectRatio === '16:9')!,
+      burnOverlaysIntoStream: true,
+    };
+    const vfHorizontal = buildSceneLayoutVideoFilter(horizontalBurnProfile);
+    expect(vfHorizontal).toContain('drawtext=textfile=');
+    expect(vfHorizontal).toContain('reload=1');
+    expect(vfHorizontal).toContain('LIVE MULTI-STREAM');
 
     // 2. Verify Instagram Live FFmpeg Pipeline (4500k CBR cap, 44.1 kHz AAC -ar 44100, 9:16 filter, -g 60)
     const igCmd = buildFfmpegMultiStreamCommand('/videos/gameplay_16x9.mp4', [instagramDest], {
@@ -898,7 +916,17 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
     });
     expect(injected.platform).toBe('steam');
     expect(received).toContain('Watching from the Steam Store broadcast page!');
+    expect(aggregator.getOverlayFilePath()).toBe(LIVE_CHAT_OVERLAY_FILE);
     aggregator.stop();
+
+    // Verify YouTube Watch/Studio URL & Twitch URL parsers
+    expect(parseYouTubeUrlOrId('https://www.youtube.com/watch?v=dQw4w9WgXcQ').videoId).toBe(
+      'dQw4w9WgXcQ'
+    );
+    expect(
+      parseYouTubeUrlOrId('https://studio.youtube.com/video/AbCdEfGh123/livestreaming').videoId
+    ).toBe('AbCdEfGh123');
+    expect(parseTwitchChannelInput('https://www.twitch.tv/DeckStreamer?sr=a')).toBe('deckstreamer');
 
     // 6. Verify Zero-GC FrameBufferRingPool
     const ringPool = new FrameBufferRingPool(64, 64, 3);

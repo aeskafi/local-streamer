@@ -1,12 +1,63 @@
 import { EventEmitter } from 'events';
 import tls from 'tls';
 import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import {
   ChatAggregatorStatus,
   ChatBadgeItem,
   ChatPlatformOrigin,
   UnifiedChatMessage,
 } from './types';
+
+export const LIVE_CHAT_OVERLAY_FILE = path.join(os.tmpdir(), 'localstreamer-live-chat-overlay.txt');
+
+/**
+ * Extracts a YouTube Video ID or LiveChatId from any pasted YouTube watch URL,
+ * YouTube Studio livestreaming URL, youtu.be short link, or raw ID string.
+ */
+export function parseYouTubeUrlOrId(rawInput: string): {
+  videoId?: string;
+  liveChatId?: string;
+} {
+  const clean = (rawInput || '').trim();
+  if (!clean) return {};
+
+  // 1. Standard watch URL: https://www.youtube.com/watch?v=VIDEO_ID
+  const watchMatch = clean.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+  if (watchMatch) return { videoId: watchMatch[1] };
+
+  // 2. YouTube Studio livestream URL: https://studio.youtube.com/video/VIDEO_ID/livestreaming
+  const studioMatch = clean.match(/\/video\/([a-zA-Z0-9_-]{11})/i);
+  if (studioMatch) return { videoId: studioMatch[1] };
+
+  // 3. YouTube live / shorts / embed URL: https://www.youtube.com/live/VIDEO_ID or https://youtu.be/VIDEO_ID
+  const pathMatch = clean.match(/(?:youtu\.be\/|youtube\.com\/(?:live|embed|shorts)\/)([a-zA-Z0-9_-]{11})/i);
+  if (pathMatch) return { videoId: pathMatch[1] };
+
+  // 4. Raw 11-char video ID
+  if (/^[a-zA-Z0-9_-]{11}$/.test(clean)) {
+    return { videoId: clean };
+  }
+
+  // 5. Raw YouTube liveChatId (typically starts with Cg0KC... or KicK...)
+  return { liveChatId: clean };
+}
+
+/**
+ * Extracts a clean Twitch channel login from a full Twitch URL or @handle.
+ */
+export function parseTwitchChannelInput(rawInput: string): string {
+  const clean = (rawInput || '').trim();
+  if (!clean) return '';
+  return clean
+    .replace(/^https?:\/\/(?:www\.|go\.|m\.)?twitch\.tv\//i, '')
+    .split(/[/?#]/)[0]
+    .replace(/^@/, '')
+    .trim()
+    .toLowerCase();
+}
 
 const PLATFORM_COLORS: Record<ChatPlatformOrigin, string> = {
   youtube: '#FF0000',
@@ -130,8 +181,47 @@ export class MultiPlatformChatAggregator extends EventEmitter {
   private connectedPlatforms = new Set<ChatPlatformOrigin>();
   private twitchChannel = '';
   private youtubeLiveChatId = '';
+  private youtubeVideoId = '';
   private steamBroadcastId = '';
+  private demoModeEnabled = false;
   private demoSeedIdx = 0;
+  private recentOverlayMessages: UnifiedChatMessage[] = [];
+
+  constructor() {
+    super();
+    this.writeLiveOverlayFile();
+  }
+
+  public getOverlayFilePath(): string {
+    return LIVE_CHAT_OVERLAY_FILE;
+  }
+
+  /**
+   * Atomically writes the rolling live chat window to `LIVE_CHAT_OVERLAY_FILE`
+   * so FFmpeg's `drawtext=textfile=...:reload=1` filter can burn real-time viewer
+   * chat messages directly into the outgoing pre-recorded video stream without frame drops.
+   */
+  public writeLiveOverlayFile(): void {
+    try {
+      const lines: string[] = ['LIVE MULTI-PLATFORM CHAT'];
+      const slice = this.recentOverlayMessages.slice(-8);
+      if (slice.length === 0) {
+        lines.push('Waiting for live viewer messages...');
+      } else {
+        for (const msg of slice) {
+          const tag = msg.platform === 'system' ? 'STUDIO' : msg.platform.toUpperCase();
+          const author = (msg.displayName || msg.username || 'Viewer').replace(/[:\r\n]/g, ' ').slice(0, 20);
+          const cleanBody = (msg.message || '').replace(/[\r\n]+/g, ' ').slice(0, 56);
+          lines.push(`[${tag}] ${author}: ${cleanBody}`);
+        }
+      }
+      const tmpFile = `${LIVE_CHAT_OVERLAY_FILE}.tmp`;
+      fs.writeFileSync(tmpFile, lines.join('\n') + '\n', 'utf8');
+      fs.renameSync(tmpFile, LIVE_CHAT_OVERLAY_FILE);
+    } catch {
+      // Non-fatal in read-only environments
+    }
+  }
 
   public getStatus(): ChatAggregatorStatus {
     return {
@@ -140,57 +230,74 @@ export class MultiPlatformChatAggregator extends EventEmitter {
       totalMessagesReceived: this.totalMessagesReceived,
       twitchChannel: this.twitchChannel || undefined,
       youtubeLiveChatId: this.youtubeLiveChatId || undefined,
+      youtubeVideoId: this.youtubeVideoId || undefined,
       steamBroadcastId: this.steamBroadcastId || undefined,
+      demoModeEnabled: this.demoModeEnabled,
+      overlayFilePath: LIVE_CHAT_OVERLAY_FILE,
     };
   }
 
   public start(config: {
     twitchChannel?: string;
+    youtubeUrlOrId?: string;
+    youtubeBroadcastId?: string;
     youtubeLiveChatId?: string;
-     youtubeAccessToken?: string;
+    youtubeAccessToken?: string;
     steamBroadcastId?: string;
     enableDemoStream?: boolean;
-  }): ChatAggregatorStatus {
+    enableDemoPulse?: boolean;
+  } = {}): ChatAggregatorStatus {
     this.stop();
     this.running = true;
-    this.twitchChannel = (config.twitchChannel || '')
-      .replace(/^https?:\/\/(www\.)?twitch\.tv\//i, '')
-      .replace(/^@/, '')
-      .trim()
-      .toLowerCase();
-    this.youtubeLiveChatId = (config.youtubeLiveChatId || '').trim();
+    this.twitchChannel = parseTwitchChannelInput(config.twitchChannel || '');
+
+    const parsedYt = parseYouTubeUrlOrId(
+      config.youtubeUrlOrId || config.youtubeLiveChatId || config.youtubeBroadcastId || ''
+    );
+    this.youtubeVideoId = parsedYt.videoId || '';
+    this.youtubeLiveChatId = parsedYt.liveChatId || '';
     this.steamBroadcastId = (config.steamBroadcastId || '').trim();
+    this.demoModeEnabled = Boolean(config.enableDemoPulse ?? config.enableDemoStream ?? false);
 
-    this.connectedPlatforms.add('youtube');
-    this.connectedPlatforms.add('twitch');
-    this.connectedPlatforms.add('steam');
-    this.connectedPlatforms.add('instagram');
-
-    // 1. Connect Anonymous Read-Only Twitch IRC over TLS if a Twitch channel login is provided
     if (this.twitchChannel) {
+      this.connectedPlatforms.add('twitch');
       this.connectTwitchIrc(this.twitchChannel);
     }
 
-    // 2. Poll YouTube LiveChatMessages if a liveChatId and token are available
-    if (this.youtubeLiveChatId && config.youtubeAccessToken) {
-      this.startYouTubePolling(this.youtubeLiveChatId, config.youtubeAccessToken);
+    if ((this.youtubeLiveChatId || this.youtubeVideoId || config.youtubeAccessToken)) {
+      this.connectedPlatforms.add('youtube');
+      if (config.youtubeAccessToken) {
+        void this.resolveAndStartYouTubePolling(config.youtubeAccessToken);
+      }
     }
 
-    // 3. Emit an immediate welcome system event + optional realistic multi-platform chat stream for layout previewing
+    if (this.steamBroadcastId) {
+      this.connectedPlatforms.add('steam');
+    }
+
+    if (this.connectedPlatforms.size === 0) {
+      this.connectedPlatforms.add('youtube');
+      this.connectedPlatforms.add('twitch');
+      this.connectedPlatforms.add('steam');
+    }
+
+    // Emit an immediate welcome system event
     this.emitNormalizedMessage({
       id: `sys-${Date.now()}`,
       platform: 'system',
       username: 'studio_bus',
       displayName: 'Multi-Platform Chat Bus',
       color: '#3EA6FF',
-      message: `Unified Chat Bus active (${Array.from(this.connectedPlatforms)
+      message: `Live Chat Bus active (${Array.from(this.connectedPlatforms)
         .map((p) => p.toUpperCase())
-        .join(' • ')}). Ready for live overlay compositing.`,
+        .join(' • ')})${this.twitchChannel ? ` • Twitch #${this.twitchChannel}` : ''}${
+        this.youtubeVideoId ? ` • YouTube Video ${this.youtubeVideoId}` : ''
+      }.`,
       badges: [{ id: 'bus', label: 'BUS READY', color: '#2BA640' }],
       timestamp: Date.now(),
     });
 
-    if (config.enableDemoStream !== false) {
+    if (this.demoModeEnabled) {
       this.demoPulseTimer = setInterval(() => {
         if (!this.running) return;
         const sample =
@@ -277,6 +384,13 @@ export class MultiPlatformChatAggregator extends EventEmitter {
       const oldest = this.seenMessageIds.values().next().value;
       if (oldest) this.seenMessageIds.delete(oldest);
     }
+    if (msg.platform !== 'system') {
+      this.recentOverlayMessages.push(msg);
+      if (this.recentOverlayMessages.length > 25) {
+        this.recentOverlayMessages = this.recentOverlayMessages.slice(-25);
+      }
+      this.writeLiveOverlayFile();
+    }
     this.totalMessagesReceived += 1;
     this.emit('message', msg);
   }
@@ -315,6 +429,52 @@ export class MultiPlatformChatAggregator extends EventEmitter {
       this.twitchSocket = socket;
     } catch {
       // Ignore connection errors in offline environments
+    }
+  }
+
+  private async resolveAndStartYouTubePolling(accessToken: string): Promise<void> {
+    if (!this.running) return;
+    try {
+      // 1. If user pasted a YouTube Video ID (or Watch/Studio URL), resolve its activeLiveChatId
+      if (!this.youtubeLiveChatId && this.youtubeVideoId) {
+        const vUrl = `https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=${encodeURIComponent(
+          this.youtubeVideoId
+        )}`;
+        const vResp = await fetch(vUrl, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (vResp.ok) {
+          const vData: any = await vResp.json();
+          const chatId = vData?.items?.[0]?.liveStreamingDetails?.activeLiveChatId;
+          if (chatId) {
+            this.youtubeLiveChatId = String(chatId);
+            this.emit('status', this.getStatus());
+          }
+        }
+      }
+
+      // 2. If still no liveChatId, check the connected channel's active/upcoming liveBroadcasts
+      if (!this.youtubeLiveChatId) {
+        const bUrl =
+          'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&maxResults=1';
+        const bResp = await fetch(bUrl, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (bResp.ok) {
+          const bData: any = await bResp.json();
+          const chatId = bData?.items?.[0]?.snippet?.liveChatId;
+          if (chatId) {
+            this.youtubeLiveChatId = String(chatId);
+            this.emit('status', this.getStatus());
+          }
+        }
+      }
+
+      if (this.youtubeLiveChatId) {
+        this.startYouTubePolling(this.youtubeLiveChatId, accessToken);
+      }
+    } catch {
+      // Non-fatal
     }
   }
 

@@ -90,6 +90,7 @@ export interface SceneLayoutProfile {
   canvasHeight: number;
   targetFps: 30 | 60;
   blurredBackgroundFill: boolean;
+  burnOverlaysIntoStream?: boolean;
   snapToGrid: boolean;
   gridSizePercent: number;
   assignedPlatforms: DestinationPlatform[];
@@ -124,7 +125,10 @@ export interface ChatAggregatorStatus {
   totalMessagesReceived: number;
   twitchChannel?: string;
   youtubeLiveChatId?: string;
+  youtubeVideoId?: string;
   steamBroadcastId?: string;
+  demoModeEnabled?: boolean;
+  overlayFilePath?: string;
 }
 
 export interface CompositorTelemetry {
@@ -490,6 +494,7 @@ export interface ElectronBridgeAPI {
   // Multi-Platform Chat Aggregator Bus
   startChatAggregator?: (config?: {
     twitchChannel?: string;
+    youtubeUrlOrId?: string;
     youtubeBroadcastId?: string;
     youtubeLiveChatId?: string;
     steamBroadcastId?: string;

@@ -1,4 +1,5 @@
 import { GlobalEngineSettings, SceneLayoutProfile, StreamDestination } from './types';
+import { LIVE_CHAT_OVERLAY_FILE } from './chatAggregator';
 
 export interface ParsedProgressMetrics {
   frame?: number;
@@ -344,20 +345,89 @@ export interface PlatformBitratePolicy {
 }
 
 /**
- * Builds the FFmpeg `-vf` filter chain for a 9:16 Vertical (1080x1920) canvas
- * or custom SceneLayoutProfile with blurred background fill and centered gameplay/video layer.
+ * Escapes text or file paths for safe inclusion inside an FFmpeg `drawtext` filter expression.
  */
-export function buildSceneLayoutVideoFilter(profile?: SceneLayoutProfile): string | null {
+export function escapeFfmpegFilterValue(raw: string): string {
+  return (raw || '')
+    .replace(/\\/g, '/')
+    .replace(/:/g, '\\:')
+    .replace(/'/g, '')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
+}
+
+/**
+ * Builds the FFmpeg `-vf` filter chain for a 9:16 Vertical (1080x1920) or 16:9 Horizontal (1920x1080) canvas,
+ * including optional real-time Live Chat Overlay (`drawtext=textfile=...:reload=1`) and Banner burn-in
+ * at the exact coordinates configured in the Layout Designer.
+ */
+export function buildSceneLayoutVideoFilter(
+  profile?: SceneLayoutProfile,
+  chatOverlayFilePath = LIVE_CHAT_OVERLAY_FILE
+): string | null {
   if (!profile) return null;
-  if (profile.aspectRatio === '9:16') {
-    const w = profile.canvasWidth || 1080;
-    const h = profile.canvasHeight || 1920;
+
+  const isVertical = profile.aspectRatio === '9:16';
+  const w = profile.canvasWidth || (isVertical ? 1080 : 1920);
+  const h = profile.canvasHeight || (isVertical ? 1920 : 1080);
+
+  const stages: string[] = [];
+
+  if (isVertical) {
     if (profile.blurredBackgroundFill) {
-      return `split=2[bg][fg];[bg]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},boxblur=20:10[bgblur];[fg]scale=${w}:${h}:force_original_aspect_ratio=decrease[fgscale];[bgblur][fgscale]overlay=(W-w)/2:(H-h)/2,format=yuv420p`;
+      stages.push(
+        `split=2[bg][fg];[bg]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},boxblur=20:10[bgblur];[fg]scale=${w}:${h}:force_original_aspect_ratio=decrease[fgscale];[bgblur][fgscale]overlay=(W-w)/2:(H-h)/2`
+      );
+    } else {
+      stages.push(
+        `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black`
+      );
     }
-    return `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p`;
+  } else if (profile.burnOverlaysIntoStream) {
+    // Ensure 16:9 canvas coordinates match the 1920x1080 layout stage when burning live overlays
+    stages.push(`scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black`);
   }
-  return null;
+
+  // Burn live-reloading Chat Overlay and Banner elements into the outgoing video stream when enabled
+  const shouldBurnElements = Boolean(profile.burnOverlaysIntoStream);
+  if (shouldBurnElements && Array.isArray(profile.elements)) {
+    const sorted = [...profile.elements]
+      .filter((el) => el.visible)
+      .sort((a, b) => a.zIndex - b.zIndex);
+
+    for (const el of sorted) {
+      const boxX = Math.max(0, Math.round((el.x / 100) * w));
+      const boxY = Math.max(0, Math.round((el.y / 100) * h));
+      const boxW = Math.max(64, Math.round((el.width / 100) * w));
+      const boxH = Math.max(36, Math.round((el.height / 100) * h));
+      const pad = Math.max(8, el.paddingPx ?? 12);
+      const alpha = Math.max(0.2, Math.min(0.95, Number((el.opacity ?? 0.9) * 0.78)));
+
+      if (el.type === 'chat-overlay' && chatOverlayFilePath) {
+        const safeFile = escapeFfmpegFilterValue(chatOverlayFilePath);
+        const fontSize = isVertical ? 22 : 20;
+        stages.push(
+          `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=black@${alpha.toFixed(2)}:t=fill`,
+          `drawtext=textfile='${safeFile}':reload=1:x=${boxX + pad}:y=${boxY + pad}:fontsize=${fontSize}:fontcolor=white:line_spacing=8:shadowcolor=black@0.8:shadowx=1:shadowy=1`
+        );
+      } else if (el.type === 'banner' && el.textContent?.trim()) {
+        const cleanBanner = escapeFfmpegFilterValue(
+          el.textContent.replace(/[^\x20-\x7E]/g, '').trim() || 'LIVE STREAM'
+        );
+        const fontSize = isVertical ? 24 : 22;
+        stages.push(
+          `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=black@${alpha.toFixed(2)}:t=fill`,
+          `drawtext=text='${cleanBanner}':x=${boxX + pad}:y=${boxY + Math.max(6, Math.round((boxH - fontSize) / 2))}:fontsize=${fontSize}:fontcolor=white:shadowcolor=black@0.8:shadowx=1:shadowy=1`
+        );
+      }
+    }
+  }
+
+  if (stages.length === 0) return null;
+  stages.push('format=yuv420p');
+  return stages.join(',');
 }
 
 /**
