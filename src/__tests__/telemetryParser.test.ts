@@ -827,24 +827,43 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
       layoutProfileId: 'layout-horizontal-16x9',
     };
 
-    // 1. Verify 9:16 Vertical Layout Filter Builder (1080x1920 blurred background + centered video + live chat drawtext reload=1)
+    // 1. Verify 9:16 Vertical Layout Filter Builder (1080x1920 blurred background + custom video placement + live chat drawtext reload=1)
     const verticalProfile = DEFAULT_LAYOUT_PROFILES.find((p) => p.aspectRatio === '9:16')!;
     const vf = buildSceneLayoutVideoFilter(verticalProfile);
     expect(vf).toContain('scale=1080:1920:force_original_aspect_ratio=increase');
-    expect(vf).toContain('boxblur=20:10');
-    expect(vf).toContain('overlay=(W-w)/2:(H-h)/2');
+    expect(vf).toContain('boxblur=20:5');
+    expect(vf).toContain('[bgblur][fgscale]overlay=');
     expect(vf).toContain('reload=1');
     expect(vf).toContain('format=yuv420p');
 
-    // Verify 16:9 Horizontal Layout with burnOverlaysIntoStream=true also burns live chat via drawtext=reload=1
-    const horizontalBurnProfile = {
-      ...DEFAULT_LAYOUT_PROFILES.find((p) => p.aspectRatio === '16:9')!,
-      burnOverlaysIntoStream: true,
-    };
+    // Verify 16:9 Horizontal Layout defaults to burnOverlaysIntoStream=true and burns live chat via drawtext=reload=1
+    const horizontalBurnProfile = DEFAULT_LAYOUT_PROFILES.find((p) => p.aspectRatio === '16:9')!;
+    expect(horizontalBurnProfile.burnOverlaysIntoStream).toBe(true);
     const vfHorizontal = buildSceneLayoutVideoFilter(horizontalBurnProfile);
     expect(vfHorizontal).toContain('drawtext=textfile=');
     expect(vfHorizontal).toContain('reload=1');
     expect(vfHorizontal).toContain('LIVE MULTI-STREAM');
+
+    // Verify Buffer Guard + Scene Layout Filter chains both the custom layout and tpad pre/post-roll
+    const ytDest: StreamDestination = {
+      id: 'dest-youtube',
+      platform: 'youtube',
+      name: 'YouTube Live',
+      rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+      streamKey: 'yt-key-123456',
+      enabled: true,
+      status: 'idle',
+      layoutProfileId: 'layout-horizontal-16x9',
+    };
+    const bufferedLayoutCmd = buildFfmpegMultiStreamCommand('/videos/recorded.mp4', [ytDest], {
+      bufferGuard: true,
+      layoutProfile: horizontalBurnProfile,
+      enablePreviewPipe: true,
+      settings: DEFAULT_SETTINGS,
+    });
+    expect(bufferedLayoutCmd.displayCommand).toContain('drawtext=textfile=');
+    expect(bufferedLayoutCmd.displayCommand).toContain('tpad=start_duration=3');
+    expect(bufferedLayoutCmd.args).toContain('pipe:3');
 
     // 2. Verify Instagram Live FFmpeg Pipeline (4500k CBR cap, 44.1 kHz AAC -ar 44100, 9:16 filter, -g 60)
     const igCmd = buildFfmpegMultiStreamCommand('/videos/gameplay_16x9.mp4', [instagramDest], {
@@ -862,7 +881,7 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
     expect(igCmd.args).toContain('44100');
     expect(igCmd.displayCommand).toContain('-ar 44100');
     expect(igCmd.displayCommand).toContain('-b:v 4500k -maxrate 4500k -bufsize 9000k');
-    expect(igCmd.displayCommand).toContain('boxblur=20:10');
+    expect(igCmd.displayCommand).toContain('boxblur=20:5');
 
     // 3. Verify Steam Store Broadcast Policy (7000k CBR cap, preserves -c:v copy when source <= 7000k)
     const steamPolicy = resolvePlatformBitratePolicy([steamDest], 10000, 6200, true);

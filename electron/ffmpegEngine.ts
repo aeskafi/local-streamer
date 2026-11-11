@@ -24,6 +24,8 @@ import {
 import {
   buildBrbSlateFfmpegCommand,
   buildFfmpegMultiStreamCommand,
+  buildSceneLayoutVideoFilter,
+  ensureLiveChatOverlayFileExists,
   formatMsToTimecode,
   parseAudioStatsLine,
   parseAvailableEncodersOutput,
@@ -77,6 +79,7 @@ export class FfmpegEngine extends EventEmitter {
   private resolvedFfmpeg: ResolvedBinary | null = null;
   private resolvedFfprobe: ResolvedBinary | null = null;
   private cachedAvailableEncoders: string[] | null = null;
+  private cachedSupportsDrawtext: boolean | null = null;
 
   private telemetry: TelemetrySnapshot = this.createInitialTelemetry();
   private lastCpuUsage = process.cpuUsage();
@@ -189,21 +192,62 @@ export class FfmpegEngine extends EventEmitter {
     return this.cachedAvailableEncoders;
   }
 
+  /**
+   * Checks whether the resolved FFmpeg binary supports the `drawtext` filter (`libfreetype`).
+   */
+  public supportsDrawtextFilter(forceRefresh = false): boolean {
+    if (!forceRefresh && this.cachedSupportsDrawtext !== null) {
+      return this.cachedSupportsDrawtext;
+    }
+
+    const { ffmpeg } = this.resolveBinaries(forceRefresh);
+    if (!ffmpeg.available || !ffmpeg.path) {
+      this.cachedSupportsDrawtext = true;
+      return true;
+    }
+
+    this.cachedSupportsDrawtext = this.checkFfmpegFilterSupport(ffmpeg.path, 'drawtext');
+    return this.cachedSupportsDrawtext;
+  }
+
+  private checkFfmpegFilterSupport(binPath: string, filterName: string): boolean {
+    try {
+      const res = spawnSync(binPath, ['-hide_banner', '-filters'], {
+        encoding: 'utf8',
+        timeout: 6000,
+      });
+      if (res.status === 0 && res.stdout) {
+        return new RegExp(`\\b${filterName}\\b`).test(res.stdout);
+      }
+    } catch {
+      // Ignore
+    }
+    return false;
+  }
+
   private detectBinary(binName: 'ffmpeg' | 'ffprobe', getBundledPath: () => string | null): ResolvedBinary {
+    const candidates: Array<{ path: string; source: BinarySource }> = [];
+
+    if (process.platform !== 'win32') {
+      // Prefer full system distribution binaries (/usr/bin/ffmpeg) first when available
+      // because Homebrew/minimal builds sometimes omit libfreetype (drawtext)
+      for (const sysCandidate of [`/usr/bin/${binName}`, `/usr/local/bin/${binName}`]) {
+        if (fs.existsSync(sysCandidate)) {
+          candidates.push({ path: sysCandidate, source: 'system' });
+        }
+      }
+    }
+
     try {
       const whichCmd = process.platform === 'win32' ? 'where' : 'which';
-      const whichRes = spawnSync(whichCmd, [binName], { encoding: 'utf8', timeout: 10000 });
+      const whichArgs = process.platform === 'win32' ? [binName] : ['-a', binName];
+      const whichRes = spawnSync(whichCmd, whichArgs, { encoding: 'utf8', timeout: 10000 });
       if (whichRes.status === 0 && whichRes.stdout.trim()) {
-        const sysPath = whichRes.stdout.trim().split(/\r?\n/)[0].trim();
-        const verRes = spawnSync(sysPath, ['-version'], { encoding: 'utf8', timeout: 10000 });
-        if (verRes.status === 0) {
-          const firstLine = (verRes.stdout || '').split(/\r?\n/)[0] || `${binName} (system)`;
-          return {
-            available: true,
-            path: sysPath,
-            source: 'system',
-            version: firstLine.trim(),
-          };
+        for (const rawLine of whichRes.stdout.trim().split(/\r?\n/)) {
+          const sysPath = rawLine.trim();
+          if (sysPath && !candidates.some((c) => c.path === sysPath)) {
+            candidates.push({ path: sysPath, source: 'system' });
+          }
         }
       }
     } catch {
@@ -212,20 +256,45 @@ export class FfmpegEngine extends EventEmitter {
 
     const bundledPath = getBundledPath();
     if (bundledPath && fs.existsSync(bundledPath)) {
+      candidates.push({ path: bundledPath, source: 'bundled' });
+    }
+
+    let firstValid: ResolvedBinary | null = null;
+
+    for (const candidate of candidates) {
       try {
-        const verRes = spawnSync(bundledPath, ['-version'], { encoding: 'utf8', timeout: 10000 });
+        const verRes = spawnSync(candidate.path, ['-version'], {
+          encoding: 'utf8',
+          timeout: 10000,
+        });
         if (verRes.status === 0) {
-          const firstLine = (verRes.stdout || '').split(/\r?\n/)[0] || `${binName} (bundled)`;
-          return {
+          const firstLine =
+            (verRes.stdout || '').split(/\r?\n/)[0] || `${binName} (${candidate.source})`;
+          const resolved: ResolvedBinary = {
             available: true,
-            path: bundledPath,
-            source: 'bundled',
+            path: candidate.path,
+            source: candidate.source,
             version: firstLine.trim(),
           };
+          if (!firstValid) {
+            firstValid = resolved;
+          }
+          // For ffmpeg, prefer a binary that includes `drawtext` (libfreetype) so live chat & banner overlays work
+          if (binName === 'ffmpeg') {
+            if (this.checkFfmpegFilterSupport(candidate.path, 'drawtext')) {
+              return resolved;
+            }
+          } else {
+            return resolved;
+          }
         }
       } catch {
-        // Ignore
+        // Ignore candidate failure
       }
+    }
+
+    if (firstValid) {
+      return firstValid;
     }
 
     return {
@@ -478,6 +547,7 @@ export class FfmpegEngine extends EventEmitter {
       };
     }
 
+    ensureLiveChatOverlayFileExists();
     const useNativeLoop = this.playlistMode === 'loop' && this.playlist.length === 1;
     const { displayCommand } = buildFfmpegMultiStreamCommand(firstFile.path, this.destinations, {
       maskKeys: true,
@@ -488,7 +558,9 @@ export class FfmpegEngine extends EventEmitter {
       preRollSec: 3,
       postRollSec: 3,
       settings: this.settings,
+      layoutProfile: this.layoutProfile,
       availableEncoders: this.getAvailableEncoders(),
+      supportsDrawtext: this.supportsDrawtextFilter(),
     });
 
     this.spawnFilePipeline(firstFile, this.currentIndex);
@@ -582,6 +654,11 @@ export class FfmpegEngine extends EventEmitter {
       media.height = freshProbe.height || 1080;
     }
 
+    ensureLiveChatOverlayFileExists();
+    const hasDrawtext = this.supportsDrawtextFilter();
+    const activeLayoutFilter = buildSceneLayoutVideoFilter(this.layoutProfile, undefined, {
+      includeTextOverlays: hasDrawtext,
+    });
     const useNativeLoop = this.playlistMode === 'loop' && this.playlist.length === 1;
     const isLongH264Video =
       (media.durationSec || 0) > 120 && (!media.videoCodec || /264|avc/i.test(media.videoCodec));
@@ -590,7 +667,12 @@ export class FfmpegEngine extends EventEmitter {
     const paddingSec = useBufferGuard ? 6 : 0;
     const enablePreview = this.settings?.enableLivePreviewThumbnails !== false;
 
-    if (this.bufferGuard && isLongH264Video && this.resumeOffsetSec === 0) {
+    if (activeLayoutFilter && this.resumeOffsetSec === 0) {
+      this.emitLog(
+        'info',
+        `[Scene Layout Compositor] Active layout "${this.layoutProfile?.name || 'Custom Scene'}" (${this.layoutProfile?.aspectRatio || '16:9'}): burning custom layout, video placement, banner, and real-time chat overlays directly into the live broadcast stream.`
+      );
+    } else if (this.bufferGuard && isLongH264Video && this.resumeOffsetSec === 0) {
       this.emitLog(
         'info',
         `Stream Copy Optimization: "${media.name}" is ${Math.round((media.durationSec || 0) / 60)}m long (H.264). Using zero-CPU Direct Stream Copy (-c:v copy) instead of Buffer Guard software re-encoding to maintain 1.0x real-time speed.`
@@ -619,6 +701,7 @@ export class FfmpegEngine extends EventEmitter {
       enableAudioStats: true,
       availableEncoders: this.getAvailableEncoders(),
       seekOffsetSec: this.resumeOffsetSec,
+      supportsDrawtext: hasDrawtext,
     });
 
     if (bitratePolicy?.advisoryMessage && this.resumeOffsetSec === 0) {

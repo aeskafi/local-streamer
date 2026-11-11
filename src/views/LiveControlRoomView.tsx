@@ -62,6 +62,7 @@ import {
   PostStreamPowerAction,
   PreFlightSyncResult,
   PreviewFramePayload,
+  SceneLayoutProfile,
   ScheduleConfig,
   StreamDestination,
   StreamLatencyPreference,
@@ -125,6 +126,11 @@ interface LiveControlRoomViewProps {
   onUpdateCredentials: (patch: Partial<OAuthClientCredentials>) => void;
   onToggleBrbSlate: (active: boolean) => void;
   onClearLogs: () => void;
+  layoutProfiles?: SceneLayoutProfile[];
+  activeLayoutProfileId?: string;
+  onSelectLayoutProfile?: (id: string) => void;
+  onUpdateLayoutProfile?: (profile: SceneLayoutProfile) => void;
+  onOpenLayoutDesigner?: () => void;
 }
 
 const YOUTUBE_CATEGORIES = [
@@ -251,7 +257,19 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
   onUpdateCredentials,
   onToggleBrbSlate,
   onClearLogs,
+  layoutProfiles = [],
+  activeLayoutProfileId,
+  onSelectLayoutProfile,
+  onUpdateLayoutProfile,
+  onOpenLayoutDesigner,
 }) => {
+  const activeLayoutProfile =
+    layoutProfiles.find((p) => p.id === activeLayoutProfileId) || layoutProfiles[0];
+  const isLayoutOverlayActive = Boolean(
+    activeLayoutProfile &&
+      (activeLayoutProfile.aspectRatio === '9:16' ||
+        (activeLayoutProfile.burnOverlaysIntoStream ?? true))
+  );
   // Tab 1: Stream Details state
   const [markdownPreview, setMarkdownPreview] = useState(false);
   const [tagInput, setTagInput] = useState('');
@@ -481,7 +499,65 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {activeLayoutProfile && (
+              <div className="flex items-center gap-1.5 rounded-full bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] px-2.5 py-1 text-xs">
+                <Layers className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                {onSelectLayoutProfile && layoutProfiles.length > 1 ? (
+                  <select
+                    aria-label="Active Scene Layout Profile"
+                    value={activeLayoutProfile.id}
+                    onChange={(e) => onSelectLayoutProfile(e.target.value)}
+                    className="bg-transparent text-[var(--yt-text-primary)] font-medium focus:outline-none cursor-pointer"
+                  >
+                    {layoutProfiles.map((prof) => (
+                      <option
+                        key={prof.id}
+                        value={prof.id}
+                        className="bg-[#181818] text-zinc-100"
+                      >
+                        {prof.aspectRatio} • {prof.name.split('(')[0].trim()}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="text-[var(--yt-text-primary)] font-medium">
+                    {activeLayoutProfile.name}
+                  </span>
+                )}
+                {onUpdateLayoutProfile && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateLayoutProfile({
+                        ...activeLayoutProfile,
+                        burnOverlaysIntoStream: !(
+                          activeLayoutProfile.burnOverlaysIntoStream ?? true
+                        ),
+                      })
+                    }
+                    className={`ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition ${
+                      isLayoutOverlayActive
+                        ? 'bg-[#2BA640]/20 text-[#2BA640] border border-[#2BA640]/40'
+                        : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
+                    }`}
+                    title="Toggle burning custom layout, video placement, banner, and real-time chat overlays directly into the outgoing live broadcast stream"
+                  >
+                    {isLayoutOverlayActive ? 'OVERLAY ON' : 'RAW COPY'}
+                  </button>
+                )}
+                {onOpenLayoutDesigner && (
+                  <button
+                    type="button"
+                    onClick={onOpenLayoutDesigner}
+                    className="ml-0.5 text-[11px] text-[#3EA6FF] hover:underline cursor-pointer font-medium"
+                  >
+                    Customize
+                  </button>
+                )}
+              </div>
+            )}
+
             {metadata.activeBroadcastId && (
               <div className="hidden xl:flex items-center gap-1.5 yt-badge text-[#2BA640] bg-[#2BA640]/10 border border-[#2BA640]/30 px-3 py-1.5 rounded-full">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#2BA640]" />

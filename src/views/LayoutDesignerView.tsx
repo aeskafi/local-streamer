@@ -372,11 +372,11 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
 
                 <label
                   className="flex items-center gap-1.5 text-xs text-[var(--yt-text-primary)] font-semibold cursor-pointer ml-2 px-2.5 py-1 rounded bg-[#2BA640]/15 border border-[#2BA640]/50"
-                  title="Burns the real-time live chat overlay & banner directly into the outgoing FFmpeg RTMP video stream using drawtext=reload=1 so viewers watching your pre-recorded broadcast see their live chat on-screen."
+                  title="Burns the custom layout, video placement, real-time live chat overlay & banner directly into the outgoing FFmpeg RTMP video stream using drawtext=reload=1 so viewers watching your pre-recorded broadcast see the custom layout and live chat on-screen."
                 >
                   <input
                     type="checkbox"
-                    checked={Boolean(activeProfile.burnOverlaysIntoStream)}
+                    checked={Boolean(activeProfile.burnOverlaysIntoStream ?? true)}
                     onChange={(e) =>
                       onUpdateLayoutProfile({
                         ...activeProfile,
@@ -385,7 +385,7 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
                     }
                     className="accent-[#2BA640]"
                   />
-                  <span>Burn Live Chat &amp; Banner into Outgoing Stream</span>
+                  <span>Burn Custom Layout &amp; Live Chat into Outgoing Stream</span>
                 </label>
               </div>
             </div>

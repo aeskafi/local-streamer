@@ -85,7 +85,7 @@ export const DEFAULT_LAYOUT_PROFILES: SceneLayoutProfile[] = [
     canvasHeight: 1080,
     targetFps: 60,
     blurredBackgroundFill: false,
-    burnOverlaysIntoStream: false,
+    burnOverlaysIntoStream: true,
     snapToGrid: true,
     gridSizePercent: 2,
     assignedPlatforms: ['youtube', 'twitch', 'kick', 'steam', 'custom'],
@@ -516,10 +516,13 @@ export class LocalStateStore {
       },
       layoutProfiles:
         Array.isArray(partial.layoutProfiles) && partial.layoutProfiles.length > 0
-          ? partial.layoutProfiles
+          ? partial.layoutProfiles.map((p) => ({
+              ...p,
+              burnOverlaysIntoStream: p.burnOverlaysIntoStream ?? true,
+            }))
           : DEFAULT_LAYOUT_PROFILES,
       activeLayoutProfileId: partial.activeLayoutProfileId || 'layout-horizontal-16x9',
-      enableSceneCompositor: partial.enableSceneCompositor ?? false,
+      enableSceneCompositor: partial.enableSceneCompositor ?? true,
     };
   }
 

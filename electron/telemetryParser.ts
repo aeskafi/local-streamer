@@ -1,3 +1,4 @@
+import fs from 'fs';
 import { GlobalEngineSettings, SceneLayoutProfile, StreamDestination } from './types';
 import { LIVE_CHAT_OVERLAY_FILE } from './chatAggregator';
 
@@ -359,42 +360,122 @@ export function escapeFfmpegFilterValue(raw: string): string {
 }
 
 /**
+ * Normalizes a CSS hex color (`#3EA6FF`) into FFmpeg `0xRRGGBB` syntax.
+ */
+function normalizeFfmpegColor(raw?: string, fallback = '0x0f172a'): string {
+  const clean = (raw || '').trim();
+  const hexMatch = clean.match(/^#?([0-9a-fA-F]{6})$/);
+  if (hexMatch) {
+    return `0x${hexMatch[1]}`;
+  }
+  return fallback;
+}
+
+/**
+ * Ensures the live chat overlay text file exists on disk so `drawtext=textfile=...:reload=1`
+ * never fails if `/tmp` was cleaned up.
+ */
+export function ensureLiveChatOverlayFileExists(filePath = LIVE_CHAT_OVERLAY_FILE): void {
+  try {
+    if (!fs.existsSync(filePath)) {
+      fs.writeFileSync(
+        filePath,
+        'LIVE MULTI-PLATFORM CHAT\nWaiting for live viewer messages...\n',
+        'utf8'
+      );
+    }
+  } catch {
+    // Non-fatal in read-only environments
+  }
+}
+
+/**
  * Builds the FFmpeg `-vf` filter chain for a 9:16 Vertical (1080x1920) or 16:9 Horizontal (1920x1080) canvas,
- * including optional real-time Live Chat Overlay (`drawtext=textfile=...:reload=1`) and Banner burn-in
+ * including custom Video layer scaling/positioning, Background Fill (blurred motion or studio accent color),
+ * real-time Live Chat Overlay (`drawtext=textfile=...:reload=1`), and Banner burn-in
  * at the exact coordinates configured in the Layout Designer.
+ *
+ * When `options.includeTextOverlays` is `false`, omits `drawtext` filters for minimal FFmpeg builds
+ * compiled without `libfreetype` while preserving all video scaling, backdrop blur, and `drawbox` overlays.
  */
 export function buildSceneLayoutVideoFilter(
   profile?: SceneLayoutProfile,
-  chatOverlayFilePath = LIVE_CHAT_OVERLAY_FILE
+  chatOverlayFilePath = LIVE_CHAT_OVERLAY_FILE,
+  options?: { includeTextOverlays?: boolean }
 ): string | null {
   if (!profile) return null;
 
   const isVertical = profile.aspectRatio === '9:16';
-  const w = profile.canvasWidth || (isVertical ? 1080 : 1920);
-  const h = profile.canvasHeight || (isVertical ? 1920 : 1080);
+  const shouldBurnElements = Boolean(profile.burnOverlaysIntoStream ?? true);
+  if (!isVertical && !shouldBurnElements) {
+    return null;
+  }
+
+  const includeText = options?.includeTextOverlays ?? true;
+  const w = Math.max(320, Math.round((profile.canvasWidth || (isVertical ? 1080 : 1920)) / 2) * 2);
+  const h = Math.max(320, Math.round((profile.canvasHeight || (isVertical ? 1920 : 1080)) / 2) * 2);
+
+  const elements = Array.isArray(profile.elements) ? profile.elements : [];
+  const bgEl = elements.find((el) => el.type === 'background-fill' && el.visible);
+  const videoEl = elements.find((el) => el.type === 'video' && el.visible);
+
+  const bgHex = normalizeFfmpegColor(bgEl?.accentColor, isVertical ? '0x1e1b4b' : '0x0f172a');
+  const useBlurredBackdrop = Boolean(
+    profile.blurredBackgroundFill || (bgEl && (bgEl.blurStrengthPx ?? 0) > 0 && isVertical)
+  );
+
+  const hasCustomVideoPlacement = Boolean(
+    videoEl &&
+      (Math.abs(videoEl.x) > 0.5 ||
+        Math.abs(videoEl.y) > 0.5 ||
+        Math.abs(videoEl.width - 100) > 0.5 ||
+        Math.abs(videoEl.height - 100) > 0.5)
+  );
 
   const stages: string[] = [];
 
-  if (isVertical) {
-    if (profile.blurredBackgroundFill) {
+  if (videoEl && hasCustomVideoPlacement) {
+    const padPx = Math.max(0, Math.round(videoEl.paddingPx || 0));
+    const vidX = Math.max(0, Math.round((videoEl.x / 100) * w) + padPx);
+    const vidY = Math.max(0, Math.round((videoEl.y / 100) * h) + padPx);
+    const rawVidW = Math.max(128, Math.round((videoEl.width / 100) * w) - padPx * 2);
+    const rawVidH = Math.max(128, Math.round((videoEl.height / 100) * h) - padPx * 2);
+    const vidW = Math.round(rawVidW / 2) * 2;
+    const vidH = Math.round(rawVidH / 2) * 2;
+    const isCoverCrop = videoEl.cropMode === 'cover' || videoEl.cropMode === 'center-crop';
+    const fgScaleChain = isCoverCrop
+      ? `scale=${vidW}:${vidH}:force_original_aspect_ratio=increase,crop=${vidW}:${vidH}`
+      : `scale=${vidW}:${vidH}:force_original_aspect_ratio=decrease,pad=${vidW}:${vidH}:(ow-iw)/2:(oh-ih)/2:${bgHex}`;
+
+    if (useBlurredBackdrop || Boolean(bgEl && (bgEl.blurStrengthPx ?? 0) > 0)) {
+      stages.push(
+        `split=2[bg][fg];[bg]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},boxblur=20:5,drawbox=x=0:y=0:w=${w}:h=${h}:color=${bgHex}@0.38:t=fill[bgblur];[fg]${fgScaleChain}[fgscale];[bgblur][fgscale]overlay=${vidX}:${vidY}`
+      );
+    } else {
+      stages.push(
+        `split=2[bg][fg];[bg]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},drawbox=x=0:y=0:w=${w}:h=${h}:color=${bgHex}@0.96:t=fill[bgfill];[fg]${fgScaleChain}[fgscale];[bgfill][fgscale]overlay=${vidX}:${vidY}`
+      );
+    }
+  } else if (isVertical) {
+    if (useBlurredBackdrop) {
       stages.push(
         `split=2[bg][fg];[bg]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},boxblur=20:10[bgblur];[fg]scale=${w}:${h}:force_original_aspect_ratio=decrease[fgscale];[bgblur][fgscale]overlay=(W-w)/2:(H-h)/2`
       );
     } else {
       stages.push(
-        `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black`
+        `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:${bgHex}`
       );
     }
-  } else if (profile.burnOverlaysIntoStream) {
-    // Ensure 16:9 canvas coordinates match the 1920x1080 layout stage when burning live overlays
-    stages.push(`scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black`);
+  } else if (shouldBurnElements) {
+    stages.push(
+      `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:${bgHex}`
+    );
   }
 
   // Burn live-reloading Chat Overlay and Banner elements into the outgoing video stream when enabled
-  const shouldBurnElements = Boolean(profile.burnOverlaysIntoStream);
-  if (shouldBurnElements && Array.isArray(profile.elements)) {
-    const sorted = [...profile.elements]
-      .filter((el) => el.visible)
+  if (shouldBurnElements && elements.length > 0) {
+    const sorted = [...elements]
+      .filter((el) => el.visible && (el.type === 'chat-overlay' || el.type === 'banner'))
       .sort((a, b) => a.zIndex - b.zIndex);
 
     for (const el of sorted) {
@@ -402,25 +483,41 @@ export function buildSceneLayoutVideoFilter(
       const boxY = Math.max(0, Math.round((el.y / 100) * h));
       const boxW = Math.max(64, Math.round((el.width / 100) * w));
       const boxH = Math.max(36, Math.round((el.height / 100) * h));
-      const pad = Math.max(8, el.paddingPx ?? 12);
-      const alpha = Math.max(0.2, Math.min(0.95, Number((el.opacity ?? 0.9) * 0.78)));
+      const pad = Math.max(10, el.paddingPx ?? 12);
+      const alpha = Math.max(0.25, Math.min(0.95, Number((el.opacity ?? 0.9) * 0.82)));
+      const accentHex = normalizeFfmpegColor(
+        el.accentColor,
+        el.type === 'chat-overlay' ? '0x3EA6FF' : '0xFF0000'
+      );
 
-      if (el.type === 'chat-overlay' && chatOverlayFilePath) {
-        const safeFile = escapeFfmpegFilterValue(chatOverlayFilePath);
-        const fontSize = isVertical ? 22 : 20;
+      if (el.type === 'chat-overlay') {
         stages.push(
-          `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=black@${alpha.toFixed(2)}:t=fill`,
-          `drawtext=textfile='${safeFile}':reload=1:x=${boxX + pad}:y=${boxY + pad}:fontsize=${fontSize}:fontcolor=white:line_spacing=8:shadowcolor=black@0.8:shadowx=1:shadowy=1`
+          `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=0x0a0e17@${alpha.toFixed(2)}:t=fill`,
+          `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=4:color=${accentHex}@0.95:t=fill`
         );
-      } else if (el.type === 'banner' && el.textContent?.trim()) {
-        const cleanBanner = escapeFfmpegFilterValue(
-          el.textContent.replace(/[^\x20-\x7E]/g, '').trim() || 'LIVE STREAM'
-        );
-        const fontSize = isVertical ? 24 : 22;
+        if (includeText && chatOverlayFilePath) {
+          ensureLiveChatOverlayFileExists(chatOverlayFilePath);
+          const safeFile = escapeFfmpegFilterValue(chatOverlayFilePath);
+          const fontSize = isVertical ? 22 : 20;
+          stages.push(
+            `drawtext=textfile='${safeFile}':reload=1:x=${boxX + pad}:y=${boxY + pad}:fontsize=${fontSize}:fontcolor=white:line_spacing=8:shadowcolor=black@0.85:shadowx=1:shadowy=1`
+          );
+        }
+      } else if (el.type === 'banner') {
         stages.push(
-          `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=black@${alpha.toFixed(2)}:t=fill`,
-          `drawtext=text='${cleanBanner}':x=${boxX + pad}:y=${boxY + Math.max(6, Math.round((boxH - fontSize) / 2))}:fontsize=${fontSize}:fontcolor=white:shadowcolor=black@0.8:shadowx=1:shadowy=1`
+          `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=0x0a0e17@${alpha.toFixed(2)}:t=fill`,
+          `drawbox=x=${boxX}:y=${boxY}:w=6:h=${boxH}:color=${accentHex}@0.98:t=fill`
         );
+        if (includeText && el.textContent?.trim()) {
+          const cleanBanner = escapeFfmpegFilterValue(
+            el.textContent.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim() ||
+              'LIVE STREAM'
+          );
+          const fontSize = isVertical ? 24 : 22;
+          stages.push(
+            `drawtext=text='${cleanBanner}':x=${boxX + pad + 6}:y=${boxY + Math.max(6, Math.round((boxH - fontSize) / 2))}:fontsize=${fontSize}:fontcolor=white:shadowcolor=black@0.85:shadowx=1:shadowy=1`
+          );
+        }
       }
     }
   }
@@ -541,6 +638,7 @@ export function buildFfmpegMultiStreamCommand(
     availableEncoders?: string[];
     seekOffsetSec?: number;
     layoutProfile?: SceneLayoutProfile;
+    supportsDrawtext?: boolean;
   }
 ): {
   args: string[];
@@ -584,24 +682,36 @@ export function buildFfmpegMultiStreamCommand(
   }
 
   const astatsSuffix = options?.enableAudioStats ? `,${ASTATS_METADATA_FILTER}` : '';
-  const layoutFilter = buildSceneLayoutVideoFilter(
+  const activeProfile =
     options?.layoutProfile ||
-      (bitratePolicy.requiresVertical9x16
-        ? {
-            id: 'auto-instagram-9x16',
-            name: 'Instagram 9:16 Vertical',
-            aspectRatio: '9:16',
-            canvasWidth: 1080,
-            canvasHeight: 1920,
-            targetFps: 30,
-            blurredBackgroundFill: true,
-            snapToGrid: true,
-            gridSizePercent: 2,
-            assignedPlatforms: ['instagram'],
-            elements: [],
-          }
-        : undefined)
-  );
+    (bitratePolicy.requiresVertical9x16
+      ? {
+          id: 'auto-instagram-9x16',
+          name: 'Instagram 9:16 Vertical',
+          aspectRatio: '9:16',
+          canvasWidth: 1080,
+          canvasHeight: 1920,
+          targetFps: 30,
+          blurredBackgroundFill: true,
+          burnOverlaysIntoStream: true,
+          snapToGrid: true,
+          gridSizePercent: 2,
+          assignedPlatforms: ['instagram'],
+          elements: [],
+        }
+      : undefined);
+
+  const layoutFilter = buildSceneLayoutVideoFilter(activeProfile, LIVE_CHAT_OVERLAY_FILE, {
+    includeTextOverlays: options?.supportsDrawtext ?? true,
+  });
+  const previewScaleStage =
+    activeProfile?.aspectRatio === '9:16'
+      ? 'fps=2,scale=180:320:force_original_aspect_ratio=decrease'
+      : PREVIEW_PIPE_VF;
+  const composedPreviewVf = layoutFilter
+    ? `${layoutFilter},${previewScaleStage}`
+    : previewScaleStage;
+
   const shouldTranscodeForCap = Boolean(
     options?.forceTranscode || bitratePolicy.requiresTranscodeForCap || layoutFilter
   );
@@ -613,7 +723,12 @@ export function buildFfmpegMultiStreamCommand(
     const delayMs = preSec * 1000;
     const targetFps = Math.max(15, Math.min(60, Math.round(options.fps || 30)));
     const gop = targetFps * keyintSec;
-    const vf = `tpad=start_duration=${preSec}:start_mode=clone:stop_duration=${postSec}:stop_mode=clone,format=yuv420p,realtime`;
+    const baseLayoutStages = layoutFilter
+      ? layoutFilter.replace(/,format=yuv420p$/, '')
+      : '';
+    const vf = baseLayoutStages
+      ? `${baseLayoutStages},tpad=start_duration=${preSec}:start_mode=clone:stop_duration=${postSec}:stop_mode=clone,format=yuv420p,realtime`
+      : `tpad=start_duration=${preSec}:start_mode=clone:stop_duration=${postSec}:stop_mode=clone,format=yuv420p,realtime`;
     const afDisplay = `${normFilter}adelay=${delayMs}:all=1,apad=pad_dur=${postSec},aresample=async=1,arealtime`;
     const afExec = `${afDisplay}${astatsSuffix}`;
 
@@ -652,7 +767,7 @@ export function buildFfmpegMultiStreamCommand(
       '-b:a',
       `${audioBitrate}k`,
       '-ar',
-      '48000',
+      audioSampleRate,
       '-flags',
       '+global_header',
     ];
@@ -670,7 +785,9 @@ export function buildFfmpegMultiStreamCommand(
 
     if (options?.enablePreviewPipe) {
       // Prepend matching tpad pre-roll so Output #1 (pipe:3) emits frames at t=0.0s instead of stalling Output #0 for 3.5s
-      const previewVf = `tpad=start_duration=${preSec}:start_mode=clone,${PREVIEW_PIPE_VF}`;
+      const previewVf = baseLayoutStages
+        ? `${baseLayoutStages},tpad=start_duration=${preSec}:start_mode=clone,${previewScaleStage}`
+        : `tpad=start_duration=${preSec}:start_mode=clone,${PREVIEW_PIPE_VF}`;
       args.push(
         '-map',
         '0:v:0',
@@ -687,7 +804,7 @@ export function buildFfmpegMultiStreamCommand(
       );
     }
 
-    const displayCommand = `ffmpeg -i "${filePath}" -map 0:v:0 -map 0:a:${audioIdx}? -vf "${vf}" -af "${afDisplay}" -shortest ${encoderArgs.join(' ')} -b:v ${videoBitrate}k -maxrate ${videoBitrate}k -bufsize ${videoBitrate * 2}k -g ${gop} -c:a aac -b:a ${audioBitrate}k -flags +global_header -f tee "${displayTeeArg}"`;
+    const displayCommand = `ffmpeg -i "${filePath}" -map 0:v:0 -map 0:a:${audioIdx}? -vf "${vf}" -af "${afDisplay}" -shortest ${encoderArgs.join(' ')} -b:v ${videoBitrate}k -maxrate ${videoBitrate}k -bufsize ${videoBitrate * 2}k -g ${gop} -c:a aac -b:a ${audioBitrate}k -ar ${audioSampleRate} -flags +global_header -f tee "${displayTeeArg}"`;
 
     return {
       args,
@@ -699,7 +816,7 @@ export function buildFfmpegMultiStreamCommand(
     };
   }
 
-  // Real-Time CBR Transcode Mode (when source bitrate exceeds Twitch/Kick CBR ceiling or 9:16 vertical layout is active)
+  // Real-Time CBR Transcode Mode (when source bitrate exceeds Twitch/Kick CBR ceiling or custom Scene Layout is active)
   if (shouldTranscodeForCap) {
     const targetFps = Math.max(15, Math.min(60, Math.round(options?.fps || 30)));
     const gop = targetFps * keyintSec;
@@ -765,7 +882,7 @@ export function buildFfmpegMultiStreamCommand(
         '-map',
         '0:v:0',
         '-vf',
-        PREVIEW_PIPE_VF,
+        composedPreviewVf,
         '-q:v',
         '8',
         '-an',

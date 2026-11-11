@@ -334,6 +334,9 @@ function startBackgroundScheduler(): void {
       const snap = ffmpegEngine.getTelemetrySnapshot();
       if (snap.state === 'idle' || snap.state === 'error') {
         const freshState = stateStore.getState();
+        const activeLayout =
+          freshState.layoutProfiles?.find((p) => p.id === freshState.activeLayoutProfileId) ||
+          freshState.layoutProfiles?.[0];
         ffmpegEngine.startBroadcast({
           playlist: freshState.playlist,
           playlistMode: freshState.playlistMode,
@@ -341,6 +344,7 @@ function startBackgroundScheduler(): void {
           destinations: freshState.destinations,
           metadata: freshState.metadata,
           settings: freshState.settings,
+          layoutProfile: activeLayout,
           startIndex: 0,
         });
       }
@@ -482,6 +486,12 @@ function registerIpcHandlers(): void {
         }
       }
 
+      const storedState = stateStore.getState();
+      const resolvedLayoutProfile =
+        payload.layoutProfile ||
+        storedState.layoutProfiles?.find((p) => p.id === storedState.activeLayoutProfileId) ||
+        storedState.layoutProfiles?.[0];
+
       stateStore.updateState({
         playlist: payload.playlist,
         playlistMode: payload.playlistMode,
@@ -496,6 +506,7 @@ function registerIpcHandlers(): void {
         destinations: activeDestinations,
         metadata,
         settings,
+        layoutProfile: resolvedLayoutProfile,
       });
 
       // YouTube may reset a stream-key broadcast's thumbnail when it transitions to `live`,
@@ -547,6 +558,7 @@ function registerIpcHandlers(): void {
           settings: payload.settings || stateStore.getState().settings,
           layoutProfile: payload.layoutProfile,
           availableEncoders: ffmpegEngine.getAvailableEncoders(),
+          supportsDrawtext: ffmpegEngine.supportsDrawtextFilter(),
         }
       );
       return displayCommand;
@@ -798,7 +810,7 @@ function registerIpcHandlers(): void {
       }
       const state = stateStore.getState();
       const safeExport = {
-        version: '1.0.0',
+        version: '1.1.0',
         exportedAt: new Date().toISOString(),
         playlistMode: state.playlistMode,
         bufferGuard: state.bufferGuard,
@@ -806,6 +818,8 @@ function registerIpcHandlers(): void {
         metadata: state.metadata,
         metadataPresets: state.metadataPresets,
         settings: state.settings,
+        layoutProfiles: state.layoutProfiles,
+        activeLayoutProfileId: state.activeLayoutProfileId,
       };
       fs.writeFileSync(result.filePath, JSON.stringify(safeExport, null, 2), 'utf-8');
       return { ok: true, path: result.filePath };

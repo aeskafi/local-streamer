@@ -107,7 +107,7 @@ const INITIAL_LAYOUT_PROFILES: SceneLayoutProfile[] = [
     canvasHeight: 1080,
     targetFps: 60,
     blurredBackgroundFill: false,
-    burnOverlaysIntoStream: false,
+    burnOverlaysIntoStream: true,
     snapToGrid: true,
     gridSizePercent: 2,
     assignedPlatforms: ['youtube', 'twitch', 'kick', 'steam', 'custom'],
@@ -524,7 +524,12 @@ export function useStreamerTelemetry() {
     if (state.sessionHistory) setSessionHistoryState(state.sessionHistory);
     if (state.settings) setSettingsState(state.settings);
     if (state.layoutProfiles && state.layoutProfiles.length > 0) {
-      setLayoutProfiles(state.layoutProfiles);
+      setLayoutProfiles(
+        state.layoutProfiles.map((p) => ({
+          ...p,
+          burnOverlaysIntoStream: p.burnOverlaysIntoStream ?? true,
+        }))
+      );
     }
     if (state.activeLayoutProfileId) {
       setActiveLayoutProfileId(state.activeLayoutProfileId);
@@ -726,8 +731,15 @@ export function useStreamerTelemetry() {
 
   useEffect(() => {
     const primaryPath = playlist[0]?.path || '/path/to/video.mp4';
+    const enabledDestWithLayout = destinations.find(
+      (d) => d.enabled && d.rtmpUrl.trim().length > 0 && d.layoutProfileId
+    );
     const activeLayoutProfile =
-      layoutProfiles.find((p) => p.id === activeLayoutProfileId) || layoutProfiles[0];
+      layoutProfiles.find((p) => p.id === activeLayoutProfileId) ||
+      (enabledDestWithLayout
+        ? layoutProfiles.find((p) => p.id === enabledDestWithLayout.layoutProfileId)
+        : undefined) ||
+      layoutProfiles[0];
     const api = window.streamerAPI;
     if (api) {
       api
@@ -1376,8 +1388,15 @@ export function useStreamerTelemetry() {
       setPreFlightWarningPrompt(null);
       setPreFlightResult(null);
 
+      const enabledDestWithLayout = destinations.find(
+        (d) => d.enabled && d.rtmpUrl.trim().length > 0 && d.layoutProfileId
+      );
       const activeLayoutProfile =
-        layoutProfiles.find((p) => p.id === activeLayoutProfileId) || layoutProfiles[0];
+        layoutProfiles.find((p) => p.id === activeLayoutProfileId) ||
+        (enabledDestWithLayout
+          ? layoutProfiles.find((p) => p.id === enabledDestWithLayout.layoutProfileId)
+          : undefined) ||
+        layoutProfiles[0];
 
       const payload = {
         playlist,
@@ -1627,7 +1646,7 @@ export function useStreamerTelemetry() {
       [
         JSON.stringify(
           {
-            version: '1.0.0',
+            version: '1.1.0',
             exportedAt: new Date().toISOString(),
             playlistMode,
             bufferGuard,
@@ -1635,6 +1654,8 @@ export function useStreamerTelemetry() {
             metadata,
             metadataPresets,
             settings,
+            layoutProfiles,
+            activeLayoutProfileId,
           },
           null,
           2
@@ -1650,7 +1671,17 @@ export function useStreamerTelemetry() {
     URL.revokeObjectURL(url);
     pushToast('Configuration Exported', 'Downloaded studio configuration JSON.', 'success');
     return { ok: true };
-  }, [playlistMode, bufferGuard, destinations, metadata, metadataPresets, settings, pushToast]);
+  }, [
+    playlistMode,
+    bufferGuard,
+    destinations,
+    metadata,
+    metadataPresets,
+    settings,
+    layoutProfiles,
+    activeLayoutProfileId,
+    pushToast,
+  ]);
 
   const importConfigBundle = useCallback(async () => {
     const api = window.streamerAPI;

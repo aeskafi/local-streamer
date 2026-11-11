@@ -263,6 +263,11 @@ export const App: React.FC = () => {
               onUpdateCredentials={updateOAuthCredentials}
               onToggleBrbSlate={toggleBrbSlate}
               onClearLogs={clearLogs}
+              layoutProfiles={layoutProfiles}
+              activeLayoutProfileId={activeLayoutProfileId}
+              onSelectLayoutProfile={selectLayoutProfile}
+              onUpdateLayoutProfile={updateLayoutProfile}
+              onOpenLayoutDesigner={() => setActiveTab('layout-designer')}
             />
           )}
 
