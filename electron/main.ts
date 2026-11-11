@@ -17,9 +17,12 @@ import { LoopbackOAuthServer, decryptTokenPayload } from './auth/oauthServer';
 import { executePreFlightMetadataSync, searchTwitchCategoriesCatalog } from './preFlightSync';
 import { reapplyYouTubeThumbnailWhenLive } from './platforms/youtube-api';
 import { executeSystemPowerAction } from './powerManager';
+import { chatAggregator } from './chatAggregator';
 import {
   BroadcastMetadata,
   BroadcastSessionRecord,
+  ChatAggregatorStatus,
+  ChatPlatformOrigin,
   GlobalEngineSettings,
   LogEntry,
   MediaItem,
@@ -27,11 +30,13 @@ import {
   PersistedAppState,
   PostStreamCountdownPayload,
   PostStreamPowerAction,
+  SceneLayoutProfile,
   ScheduleConfig,
   StartBroadcastPayload,
   StartBroadcastResponse,
   StreamDestination,
   TelemetrySnapshot,
+  UnifiedChatMessage,
 } from './types';
 
 let mainWindow: BrowserWindow | null = null;
@@ -530,6 +535,7 @@ function registerIpcHandlers(): void {
         destinations: StreamDestination[];
         settings?: GlobalEngineSettings;
         bufferGuard?: boolean;
+        layoutProfile?: SceneLayoutProfile;
       }
     ) => {
       const { displayCommand } = buildFfmpegMultiStreamCommand(
@@ -539,6 +545,7 @@ function registerIpcHandlers(): void {
           maskKeys: true,
           bufferGuard: payload.bufferGuard ?? false,
           settings: payload.settings || stateStore.getState().settings,
+          layoutProfile: payload.layoutProfile,
           availableEncoders: ffmpegEngine.getAvailableEncoders(),
         }
       );
@@ -828,6 +835,8 @@ function registerIpcHandlers(): void {
       if (Array.isArray(parsed.metadataPresets)) patch.metadataPresets = parsed.metadataPresets;
       if (parsed.settings && typeof parsed.settings === 'object') patch.settings = parsed.settings;
       if (parsed.playlistMode) patch.playlistMode = parsed.playlistMode;
+      if (Array.isArray(parsed.layoutProfiles)) patch.layoutProfiles = parsed.layoutProfiles;
+      if (parsed.activeLayoutProfileId) patch.activeLayoutProfileId = parsed.activeLayoutProfileId;
       const updated = stateStore.updateState(patch);
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('state:updated', updated);
@@ -835,6 +844,54 @@ function registerIpcHandlers(): void {
       return { ok: true, state: updated };
     } catch (err: any) {
       return { ok: false, error: err?.message || 'Invalid backup JSON file' };
+    }
+  });
+
+  // Multi-Platform Chat Aggregator Bus IPC Handlers
+  ipcMain.handle(
+    'chat:start',
+    (
+      _event,
+      config: { twitchChannel?: string; youtubeLiveChatId?: string; steamBroadcastId?: string }
+    ) => {
+      const state = stateStore.getState();
+      const ytToken = state.accounts.youtube?.connected
+        ? decryptTokenPayload(state.accounts.youtube.encryptedTokenBlob)?.accessToken
+        : undefined;
+      return chatAggregator.start({
+        ...config,
+        youtubeAccessToken: ytToken,
+      });
+    }
+  );
+
+  ipcMain.handle('chat:stop', () => {
+    return chatAggregator.stop();
+  });
+
+  ipcMain.handle('chat:status', () => {
+    return chatAggregator.getStatus();
+  });
+
+  ipcMain.handle(
+    'chat:sendSimulated',
+    (
+      _event,
+      payload: { platform: ChatPlatformOrigin; username?: string; message: string }
+    ) => {
+      return chatAggregator.injectCustomMessage(payload);
+    }
+  );
+
+  chatAggregator.on('message', (msg: UnifiedChatMessage) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('chat:message', msg);
+    }
+  });
+
+  chatAggregator.on('status', (status: ChatAggregatorStatus) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('chat:status', status);
     }
   });
 

@@ -5,6 +5,7 @@ import {
   ASTATS_METADATA_FILTER,
   buildBrbSlateFfmpegCommand,
   buildFfmpegMultiStreamCommand,
+  buildSceneLayoutVideoFilter,
   buildTeeMuxerArgument,
   formatMsToTimecode,
   parseAudioStatsLine,
@@ -29,8 +30,10 @@ import {
   executePreFlightMetadataSync,
   searchTwitchCategoriesCatalog,
 } from '../../electron/preFlightSync';
-import { DEFAULT_METADATA, DEFAULT_SETTINGS } from '../../electron/storage';
+import { DEFAULT_LAYOUT_PROFILES, DEFAULT_METADATA, DEFAULT_SETTINGS } from '../../electron/storage';
 import { ConnectedAccount, OAuthProvider, StreamDestination } from '../../electron/types';
+import { MultiPlatformChatAggregator, parseTwitchIrcLine } from '../../electron/chatAggregator';
+import { FrameBufferRingPool } from '../lib/sceneCompositor';
 
 describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
   it('converts timecodes to milliseconds and back accurately', () => {
@@ -794,5 +797,119 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
       oauthLoopbackManager.setEndpointOverrides(null);
       await new Promise<void>((resolve) => quotaMockServer.close(() => resolve()));
     }
+  });
+
+  it('builds 9:16 Instagram Live RTMPS vertical filter & 44.1kHz AAC pipeline, Steam Store Broadcast 7000k policy, Twitch IRC parser, and zero-GC FrameBufferRingPool', async () => {
+    const instagramDest: StreamDestination = {
+      id: 'dest-instagram',
+      platform: 'instagram',
+      name: 'Instagram Live (9:16)',
+      rtmpUrl: 'rtmps://live-upload.instagram.com:443/rtmp',
+      streamKey: 'IG-9988776655443322',
+      enabled: true,
+      status: 'idle',
+      layoutProfileId: 'layout-vertical-9x16',
+    };
+    const steamDest: StreamDestination = {
+      id: 'dest-steam',
+      platform: 'steam',
+      name: 'Steam Store Broadcast',
+      rtmpUrl: 'rtmp://ingest-rtmp.broadcast.steamcontent.com/app',
+      streamKey: 'steam_live_token_abc123456',
+      enabled: true,
+      status: 'idle',
+      layoutProfileId: 'layout-horizontal-16x9',
+    };
+
+    // 1. Verify 9:16 Vertical Layout Filter Builder (1080x1920 blurred background + centered video)
+    const verticalProfile = DEFAULT_LAYOUT_PROFILES.find((p) => p.aspectRatio === '9:16')!;
+    const vf = buildSceneLayoutVideoFilter(verticalProfile);
+    expect(vf).toContain('scale=1080:1920:force_original_aspect_ratio=increase');
+    expect(vf).toContain('boxblur=20:10');
+    expect(vf).toContain('overlay=(W-w)/2:(H-h)/2,format=yuv420p');
+
+    // 2. Verify Instagram Live FFmpeg Pipeline (4500k CBR cap, 44.1 kHz AAC -ar 44100, 9:16 filter, -g 60)
+    const igCmd = buildFfmpegMultiStreamCommand('/videos/gameplay_16x9.mp4', [instagramDest], {
+      fps: 30,
+      sourceBitrateKbps: 6500,
+      layoutProfile: verticalProfile,
+      settings: {
+        ...DEFAULT_SETTINGS,
+        videoBitrateKbps: 9000,
+        enforcePlatformBitrateCap: true,
+      },
+    });
+    expect(igCmd.bitratePolicy?.limitingPlatform).toBe('instagram');
+    expect(igCmd.bitratePolicy?.effectiveVideoBitrateKbps).toBe(4500);
+    expect(igCmd.args).toContain('44100');
+    expect(igCmd.displayCommand).toContain('-ar 44100');
+    expect(igCmd.displayCommand).toContain('-b:v 4500k -maxrate 4500k -bufsize 9000k');
+    expect(igCmd.displayCommand).toContain('boxblur=20:10');
+
+    // 3. Verify Steam Store Broadcast Policy (7000k CBR cap, preserves -c:v copy when source <= 7000k)
+    const steamPolicy = resolvePlatformBitratePolicy([steamDest], 10000, 6200, true);
+    expect(steamPolicy.limitingPlatform).toBe('steam');
+    expect(steamPolicy.effectiveVideoBitrateKbps).toBe(7000);
+    expect(steamPolicy.requiresTranscodeForCap).toBe(false);
+
+    // 4. Verify Pre-Flight Validation for Instagram Live & Steam Store Broadcast
+    const preFlight = await executePreFlightMetadataSync(
+      {
+        ...DEFAULT_METADATA,
+        instagramStreamTitle: 'Vertical Mobile Gameplay 9:16',
+        steamBroadcastTitle: 'Steam Store Page Live Showcase',
+        steamAppId: '480',
+      },
+      [instagramDest, steamDest],
+      {} as Record<OAuthProvider, ConnectedAccount>,
+      {
+        youtubeClientId: '',
+        youtubeClientSecret: '',
+        twitchClientId: '',
+        twitchClientSecret: '',
+        loopbackPort: 8989,
+      }
+    );
+    const igPreFlight = preFlight.platformResults.find((r) => r.platform === 'instagram');
+    const steamPreFlight = preFlight.platformResults.find((r) => r.platform === 'steam');
+    expect(igPreFlight?.ok).toBe(true);
+    expect(igPreFlight?.syncedTitle).toBe('Vertical Mobile Gameplay 9:16');
+    expect(steamPreFlight?.ok).toBe(true);
+    expect(steamPreFlight?.syncedTitle).toBe('Steam Store Page Live Showcase');
+
+    // 5. Verify Twitch IRCv3 Tag Parser & MultiPlatformChatAggregator
+    const rawIrc =
+      '@badge-info=;badges=broadcaster/1,subscriber/12;color=#9146FF;display-name=DeckStreamer;id=msg-12345;mod=1;subscriber=1 :deckstreamer!deckstreamer@deckstreamer.tmi.twitch.tv PRIVMSG #localstreamer :Testing 9:16 vertical chat overlay!';
+    const parsedMsg = parseTwitchIrcLine(rawIrc);
+    expect(parsedMsg).not.toBeNull();
+    expect(parsedMsg?.platform).toBe('twitch');
+    expect(parsedMsg?.displayName).toBe('DeckStreamer');
+    expect(parsedMsg?.color).toBe('#9146FF');
+    expect(parsedMsg?.message).toBe('Testing 9:16 vertical chat overlay!');
+    expect(parsedMsg?.badges.some((b) => b.label === 'HOST')).toBe(true);
+
+    const aggregator = new MultiPlatformChatAggregator();
+    const received: string[] = [];
+    aggregator.on('message', (m) => received.push(m.message));
+    const injected = aggregator.injectCustomMessage({
+      platform: 'steam',
+      username: 'ValveViewer',
+      message: 'Watching from the Steam Store broadcast page!',
+    });
+    expect(injected.platform).toBe('steam');
+    expect(received).toContain('Watching from the Steam Store broadcast page!');
+    aggregator.stop();
+
+    // 6. Verify Zero-GC FrameBufferRingPool
+    const ringPool = new FrameBufferRingPool(64, 64, 3);
+    const slot0 = ringPool.acquireBuffer(64, 64);
+    const slot1 = ringPool.acquireBuffer(64, 64);
+    const slot2 = ringPool.acquireBuffer(64, 64);
+    const slot3 = ringPool.acquireBuffer(64, 64);
+    expect(slot0.byteLength).toBe(64 * 64 * 4);
+    expect(slot1).not.toBe(slot0);
+    expect(slot2).not.toBe(slot0);
+    expect(slot3).toBe(slot0); // Reuses pre-allocated ring slot without new allocation
+    expect(ringPool.getPoolSizeMb()).toBeGreaterThan(0);
   });
 });

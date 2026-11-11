@@ -5,6 +5,8 @@ import {
   AudioLevelsPayload,
   BroadcastMetadata,
   BroadcastSessionRecord,
+  ChatAggregatorStatus,
+  ChatPlatformOrigin,
   ConnectedAccount,
   ControlRoomTab,
   DestinationStatus,
@@ -21,12 +23,14 @@ import {
   PreFlightSyncResult,
   PreviewFramePayload,
   ScheduleConfig,
+  SceneLayoutProfile,
   StartBroadcastResponse,
   StreamDestination,
   StudioNavTab,
   SystemHealthInfo,
   TelemetrySnapshot,
   TwitchCategoryOption,
+  UnifiedChatMessage,
 } from '../types/ipc';
 
 export type UiTheme = 'dark' | 'light';
@@ -40,6 +44,7 @@ const INITIAL_DESTINATIONS: StreamDestination[] = [
     streamKey: '',
     enabled: true,
     status: 'idle',
+    layoutProfileId: 'layout-horizontal-16x9',
   },
   {
     id: 'dest-twitch',
@@ -49,6 +54,7 @@ const INITIAL_DESTINATIONS: StreamDestination[] = [
     streamKey: '',
     enabled: false,
     status: 'idle',
+    layoutProfileId: 'layout-horizontal-16x9',
   },
   {
     id: 'dest-kick',
@@ -58,6 +64,27 @@ const INITIAL_DESTINATIONS: StreamDestination[] = [
     streamKey: '',
     enabled: false,
     status: 'idle',
+    layoutProfileId: 'layout-horizontal-16x9',
+  },
+  {
+    id: 'dest-instagram',
+    platform: 'instagram',
+    name: 'Instagram Live (9:16)',
+    rtmpUrl: 'rtmps://live-upload.instagram.com:443/rtmp',
+    streamKey: '',
+    enabled: false,
+    status: 'idle',
+    layoutProfileId: 'layout-vertical-9x16',
+  },
+  {
+    id: 'dest-steam',
+    platform: 'steam',
+    name: 'Steam Store Broadcast',
+    rtmpUrl: 'rtmp://ingest-rtmp.broadcast.steamcontent.com/app',
+    streamKey: '',
+    enabled: false,
+    status: 'idle',
+    layoutProfileId: 'layout-horizontal-16x9',
   },
   {
     id: 'dest-custom',
@@ -67,6 +94,162 @@ const INITIAL_DESTINATIONS: StreamDestination[] = [
     streamKey: 'stream-key',
     enabled: false,
     status: 'idle',
+    layoutProfileId: 'layout-horizontal-16x9',
+  },
+];
+
+const INITIAL_LAYOUT_PROFILES: SceneLayoutProfile[] = [
+  {
+    id: 'layout-horizontal-16x9',
+    name: 'Horizontal 16:9 Studio (YouTube / Twitch / Steam)',
+    aspectRatio: '16:9',
+    canvasWidth: 1920,
+    canvasHeight: 1080,
+    targetFps: 60,
+    blurredBackgroundFill: false,
+    snapToGrid: true,
+    gridSizePercent: 2,
+    assignedPlatforms: ['youtube', 'twitch', 'kick', 'steam', 'custom'],
+    elements: [
+      {
+        id: 'el-bg-16x9',
+        type: 'background-fill',
+        label: 'Ambient Studio Backdrop',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        zIndex: 1,
+        opacity: 1,
+        visible: true,
+        blurStrengthPx: 24,
+        accentColor: '#0f172a',
+      },
+      {
+        id: 'el-video-16x9',
+        type: 'video',
+        label: 'Primary Video Player Layer',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        zIndex: 2,
+        opacity: 1,
+        visible: true,
+        paddingPx: 0,
+        borderRadiusPx: 0,
+        cropMode: 'contain',
+      },
+      {
+        id: 'el-chat-16x9',
+        type: 'chat-overlay',
+        label: 'Unified Multi-Platform Chat Box',
+        x: 72,
+        y: 12,
+        width: 26,
+        height: 72,
+        zIndex: 4,
+        opacity: 0.92,
+        visible: true,
+        paddingPx: 12,
+        borderRadiusPx: 12,
+        autoHideSec: 0,
+        accentColor: '#3EA6FF',
+      },
+      {
+        id: 'el-banner-16x9',
+        type: 'banner',
+        label: 'Lower-Third Broadcast Ticker',
+        x: 3,
+        y: 88,
+        width: 65,
+        height: 8,
+        zIndex: 5,
+        opacity: 0.95,
+        visible: true,
+        paddingPx: 10,
+        borderRadiusPx: 8,
+        autoHideSec: 0,
+        textContent: 'LIVE MULTI-STREAM • YOUTUBE • TWITCH • STEAM • INSTAGRAM',
+        accentColor: '#FF0000',
+      },
+    ],
+  },
+  {
+    id: 'layout-vertical-9x16',
+    name: 'Vertical 9:16 Mobile (Instagram Live / Shorts / TikTok)',
+    aspectRatio: '9:16',
+    canvasWidth: 1080,
+    canvasHeight: 1920,
+    targetFps: 30,
+    blurredBackgroundFill: true,
+    snapToGrid: true,
+    gridSizePercent: 2,
+    assignedPlatforms: ['instagram'],
+    elements: [
+      {
+        id: 'el-bg-9x16',
+        type: 'background-fill',
+        label: 'Blurred 9:16 Motion Backdrop',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        zIndex: 1,
+        opacity: 1,
+        visible: true,
+        blurStrengthPx: 36,
+        accentColor: '#1e1b4b',
+      },
+      {
+        id: 'el-banner-9x16',
+        type: 'banner',
+        label: 'Top Mobile Channel Header',
+        x: 6,
+        y: 4,
+        width: 88,
+        height: 7,
+        zIndex: 5,
+        opacity: 0.95,
+        visible: true,
+        paddingPx: 8,
+        borderRadiusPx: 999,
+        autoHideSec: 0,
+        textContent: '🔴 LIVE ON INSTAGRAM & YOUTUBE STUDIO',
+        accentColor: '#E1306C',
+      },
+      {
+        id: 'el-video-9x16',
+        type: 'video',
+        label: 'Centered Gameplay / Video Feed',
+        x: 0,
+        y: 16,
+        width: 100,
+        height: 44,
+        zIndex: 3,
+        opacity: 1,
+        visible: true,
+        paddingPx: 4,
+        borderRadiusPx: 14,
+        cropMode: 'center-crop',
+      },
+      {
+        id: 'el-chat-9x16',
+        type: 'chat-overlay',
+        label: 'Dedicated Mobile Chat Zone',
+        x: 5,
+        y: 63,
+        width: 90,
+        height: 32,
+        zIndex: 4,
+        opacity: 0.94,
+        visible: true,
+        paddingPx: 14,
+        borderRadiusPx: 16,
+        autoHideSec: 0,
+        accentColor: '#E1306C',
+      },
+    ],
   },
 ];
 
@@ -247,6 +430,48 @@ export function useStreamerTelemetry() {
   const [toasts, setToasts] = useState<StudioToastItem[]>([]);
   const [postStreamCountdown, setPostStreamCountdown] =
     useState<PostStreamCountdownPayload | null>(null);
+  const [layoutProfiles, setLayoutProfiles] =
+    useState<SceneLayoutProfile[]>(INITIAL_LAYOUT_PROFILES);
+  const [activeLayoutProfileId, setActiveLayoutProfileId] = useState<string>(
+    'layout-horizontal-16x9'
+  );
+  const [chatMessages, setChatMessages] = useState<UnifiedChatMessage[]>([
+    {
+      id: 'seed-chat-1',
+      platform: 'youtube',
+      username: 'alex_tech',
+      displayName: 'Alex Systems',
+      color: '#FF0000',
+      message: '1080p60 CBR stream is super smooth! Ready for multi-platform broadcast.',
+      badges: [{ id: 'member', label: 'MEMBER', color: '#2BA640' }],
+      timestamp: Date.now() - 12000,
+    },
+    {
+      id: 'seed-chat-2',
+      platform: 'twitch',
+      username: 'deck_wizard',
+      displayName: 'DeckWizard',
+      color: '#9146FF',
+      message: 'Watching live from Steam Deck OLED — audio loudnorm sounds great!',
+      badges: [{ id: 'sub', label: 'SUB', color: '#9146FF' }],
+      timestamp: Date.now() - 6000,
+    },
+    {
+      id: 'seed-chat-3',
+      platform: 'steam',
+      username: 'gordon_freeman',
+      displayName: 'GordonFreeman_98',
+      color: '#1A9FFF',
+      message: 'Steam Store Broadcast feed is live with zero buffering.',
+      badges: [{ id: 'steam', label: 'STEAM', color: '#1A9FFF' }],
+      timestamp: Date.now() - 2000,
+    },
+  ]);
+  const [chatStatus, setChatStatus] = useState<ChatAggregatorStatus>({
+    running: false,
+    connectedPlatforms: [],
+    totalMessagesReceived: 3,
+  });
 
   const hydratedRef = useRef(false);
 
@@ -296,6 +521,12 @@ export function useStreamerTelemetry() {
     if (state.oauthCredentials) setOauthCredentialsState(state.oauthCredentials);
     if (state.sessionHistory) setSessionHistoryState(state.sessionHistory);
     if (state.settings) setSettingsState(state.settings);
+    if (state.layoutProfiles && state.layoutProfiles.length > 0) {
+      setLayoutProfiles(state.layoutProfiles);
+    }
+    if (state.activeLayoutProfileId) {
+      setActiveLayoutProfileId(state.activeLayoutProfileId);
+    }
     hydratedRef.current = true;
   }, []);
 
@@ -352,6 +583,15 @@ export function useStreamerTelemetry() {
             setPostStreamCountdown(payload.active ? payload : null);
           })
         : () => {};
+      const unsubChatMsg = api.onChatMessage
+        ? api.onChatMessage((msg) => {
+            setChatMessages((prev) => [...prev.slice(-150), msg]);
+          })
+        : () => {};
+      const unsubChatStatus = api.onChatStatus
+        ? api.onChatStatus((st) => setChatStatus(st))
+        : () => {};
+      api.getChatStatus?.().then((st) => st && setChatStatus(st)).catch(() => {});
 
       const healthTimer = setInterval(() => {
         api.getSystemHealth().then(setSystemHealth).catch(() => {});
@@ -366,6 +606,8 @@ export function useStreamerTelemetry() {
         unsubPreviewFrame();
         unsubAudioLevels();
         unsubPowerCountdown();
+        unsubChatMsg();
+        unsubChatStatus();
         clearInterval(healthTimer);
       };
     }
@@ -482,10 +724,18 @@ export function useStreamerTelemetry() {
 
   useEffect(() => {
     const primaryPath = playlist[0]?.path || '/path/to/video.mp4';
+    const activeLayoutProfile =
+      layoutProfiles.find((p) => p.id === activeLayoutProfileId) || layoutProfiles[0];
     const api = window.streamerAPI;
     if (api) {
       api
-        .getCommandPreview({ filePath: primaryPath, destinations, settings, bufferGuard })
+        .getCommandPreview({
+          filePath: primaryPath,
+          destinations,
+          settings,
+          bufferGuard,
+          layoutProfile: activeLayoutProfile,
+        })
         .then(setCommandPreview)
         .catch(() => {
           setCommandPreview(buildLocalCommandPreview(primaryPath, destinations));
@@ -494,7 +744,13 @@ export function useStreamerTelemetry() {
       fetch('/api/stream/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filePath: primaryPath, destinations, settings, bufferGuard }),
+        body: JSON.stringify({
+          filePath: primaryPath,
+          destinations,
+          settings,
+          bufferGuard,
+          layoutProfile: activeLayoutProfile,
+        }),
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((res) => {
@@ -505,7 +761,7 @@ export function useStreamerTelemetry() {
           setCommandPreview(buildLocalCommandPreview(primaryPath, destinations));
         });
     }
-  }, [playlist, destinations, settings, bufferGuard]);
+  }, [playlist, destinations, settings, bufferGuard, layoutProfiles, activeLayoutProfileId]);
 
   const persistState = useCallback((partial: Partial<PersistedAppState>) => {
     if (!hydratedRef.current) return;
@@ -1118,6 +1374,9 @@ export function useStreamerTelemetry() {
       setPreFlightWarningPrompt(null);
       setPreFlightResult(null);
 
+      const activeLayoutProfile =
+        layoutProfiles.find((p) => p.id === activeLayoutProfileId) || layoutProfiles[0];
+
       const payload = {
         playlist,
         playlistMode,
@@ -1125,6 +1384,7 @@ export function useStreamerTelemetry() {
         destinations,
         metadata,
         settings,
+        layoutProfile: activeLayoutProfile,
         skipPreFlight,
         startIndex: 0,
       };
@@ -1169,7 +1429,17 @@ export function useStreamerTelemetry() {
       if (!res.ok && res.error) setLastError(res.error);
       return res;
     },
-    [playlist, playlistMode, bufferGuard, destinations, metadata, settings, pushToast]
+    [
+      playlist,
+      playlistMode,
+      bufferGuard,
+      destinations,
+      metadata,
+      settings,
+      layoutProfiles,
+      activeLayoutProfileId,
+      pushToast,
+    ]
   );
 
   const stopBroadcast = useCallback(async (force = false) => {
@@ -1201,6 +1471,102 @@ export function useStreamerTelemetry() {
   const clearLogs = useCallback(() => {
     setLogs([]);
   }, []);
+
+  // --- Dynamic Scene & Layout Designer Actions ---
+  const selectLayoutProfile = useCallback(
+    (profileId: string) => {
+      setActiveLayoutProfileId(profileId);
+      persistState({ activeLayoutProfileId: profileId });
+    },
+    [persistState]
+  );
+
+  const updateLayoutProfile = useCallback(
+    (updated: SceneLayoutProfile) => {
+      setLayoutProfiles((prev) => {
+        const next = prev.map((p) => (p.id === updated.id ? updated : p));
+        persistState({ layoutProfiles: next });
+        return next;
+      });
+    },
+    [persistState]
+  );
+
+  const assignDestinationLayout = useCallback(
+    (destinationId: string, layoutProfileId: string) => {
+      setDestinations((prev) => {
+        const next = prev.map((d) =>
+          d.id === destinationId ? { ...d, layoutProfileId } : d
+        );
+        persistState({ destinations: next });
+        return next;
+      });
+    },
+    [persistState]
+  );
+
+  // --- Multi-Platform Chat Aggregator Actions ---
+  const startChatAggregator = useCallback(
+    async (opts?: { twitchChannel?: string; youtubeBroadcastId?: string; enableDemoPulse?: boolean }) => {
+      const api = window.streamerAPI;
+      if (api && api.startChatAggregator) {
+        const status = await api.startChatAggregator(opts);
+        setChatStatus(status);
+        pushToast(
+          'Live Chat Bus Connected',
+          `Aggregating real-time messages across Twitch${opts?.twitchChannel ? ` (#${opts.twitchChannel})` : ''}, YouTube Live, and Steam Broadcast.`,
+          'success'
+        );
+        return;
+      }
+      setChatStatus((prev) => ({
+        ...prev,
+        running: true,
+        twitchChannel: opts?.twitchChannel || 'localstreamer',
+      }));
+    },
+    [pushToast]
+  );
+
+  const stopChatAggregator = useCallback(async () => {
+    const api = window.streamerAPI;
+    if (api && api.stopChatAggregator) {
+      const status = await api.stopChatAggregator();
+      setChatStatus(status);
+      pushToast('Live Chat Bus Stopped', 'Paused multi-platform chat ingestion.', 'info');
+      return;
+    }
+    setChatStatus((prev) => ({ ...prev, running: false }));
+  }, [pushToast]);
+
+  const sendSimulatedChat = useCallback(
+    async (payload: { platform: ChatPlatformOrigin; username?: string; message: string }) => {
+      const api = window.streamerAPI;
+      if (api && api.sendSimulatedChatMessage) {
+        await api.sendSimulatedChatMessage(payload);
+        return;
+      }
+      const display = (payload.username || 'StudioHost').trim();
+      const fallbackMsg: UnifiedChatMessage = {
+        id: `sim-${Date.now()}`,
+        platform: payload.platform,
+        username: display.toLowerCase(),
+        displayName: display,
+        avatarUrl: '',
+        color:
+          payload.platform === 'twitch'
+            ? '#9146FF'
+            : payload.platform === 'youtube'
+              ? '#FF0000'
+              : '#3EA6FF',
+        message: payload.message,
+        badges: [{ id: 'host', label: 'STUDIO', color: '#3EA6FF' }],
+        timestamp: Date.now(),
+      };
+      setChatMessages((prev) => [...prev.slice(-79), fallbackMsg]);
+    },
+    []
+  );
 
   const cancelPostStreamPowerAction = useCallback(async () => {
     setPostStreamCountdown(null);
@@ -1375,5 +1741,15 @@ export function useStreamerTelemetry() {
     quitApplication,
     exportConfigBundle,
     importConfigBundle,
+    layoutProfiles,
+    activeLayoutProfileId,
+    selectLayoutProfile,
+    updateLayoutProfile,
+    assignDestinationLayout,
+    chatMessages,
+    chatStatus,
+    startChatAggregator,
+    stopChatAggregator,
+    sendSimulatedChat,
   };
 }

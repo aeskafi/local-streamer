@@ -3,6 +3,7 @@ import {
   BarChart3,
   Film,
   KeyRound,
+  Layers,
   LayoutDashboard,
   LogOut,
   MessageSquareText,
@@ -83,6 +84,14 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
         onSelectTab('studio');
         onSelectControlRoomTab?.('media-queue');
       },
+    },
+    {
+      id: 'layout-designer',
+      label: 'Layout & Chat Overlay',
+      icon: Layers,
+      isActive: activeTab === 'layout-designer',
+      badge: '9:16',
+      onClick: () => onSelectTab('layout-designer'),
     },
     {
       id: 'analytics',

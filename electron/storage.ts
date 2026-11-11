@@ -9,6 +9,7 @@ import {
   OAuthClientCredentials,
   OAuthProvider,
   PersistedAppState,
+  SceneLayoutProfile,
   StreamDestination,
 } from './types';
 
@@ -21,6 +22,7 @@ export const DEFAULT_DESTINATIONS: StreamDestination[] = [
     streamKey: process.env.YOUTUBE_KEY || '',
     enabled: true,
     status: 'idle',
+    layoutProfileId: 'layout-horizontal-16x9',
   },
   {
     id: 'dest-twitch',
@@ -30,6 +32,7 @@ export const DEFAULT_DESTINATIONS: StreamDestination[] = [
     streamKey: process.env.TWITCH_KEY || '',
     enabled: false,
     status: 'idle',
+    layoutProfileId: 'layout-horizontal-16x9',
   },
   {
     id: 'dest-kick',
@@ -39,6 +42,27 @@ export const DEFAULT_DESTINATIONS: StreamDestination[] = [
     streamKey: process.env.KICK_KEY || '',
     enabled: false,
     status: 'idle',
+    layoutProfileId: 'layout-horizontal-16x9',
+  },
+  {
+    id: 'dest-instagram',
+    platform: 'instagram',
+    name: 'Instagram Live (9:16)',
+    rtmpUrl: process.env.INSTAGRAM_URL || 'rtmps://live-upload.instagram.com:443/rtmp',
+    streamKey: process.env.INSTAGRAM_KEY || '',
+    enabled: false,
+    status: 'idle',
+    layoutProfileId: 'layout-vertical-9x16',
+  },
+  {
+    id: 'dest-steam',
+    platform: 'steam',
+    name: 'Steam Store Broadcast',
+    rtmpUrl: process.env.STEAM_URL || 'rtmp://ingest-rtmp.broadcast.steamcontent.com/app',
+    streamKey: process.env.STEAM_KEY || '',
+    enabled: false,
+    status: 'idle',
+    layoutProfileId: 'layout-horizontal-16x9',
   },
   {
     id: 'dest-custom',
@@ -48,6 +72,162 @@ export const DEFAULT_DESTINATIONS: StreamDestination[] = [
     streamKey: 'local-stream',
     enabled: false,
     status: 'idle',
+    layoutProfileId: 'layout-horizontal-16x9',
+  },
+];
+
+export const DEFAULT_LAYOUT_PROFILES: SceneLayoutProfile[] = [
+  {
+    id: 'layout-horizontal-16x9',
+    name: 'Horizontal 16:9 Studio (YouTube / Twitch / Steam)',
+    aspectRatio: '16:9',
+    canvasWidth: 1920,
+    canvasHeight: 1080,
+    targetFps: 60,
+    blurredBackgroundFill: false,
+    snapToGrid: true,
+    gridSizePercent: 2,
+    assignedPlatforms: ['youtube', 'twitch', 'kick', 'steam', 'custom'],
+    elements: [
+      {
+        id: 'el-bg-16x9',
+        type: 'background-fill',
+        label: 'Ambient Studio Backdrop',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        zIndex: 1,
+        opacity: 1,
+        visible: true,
+        blurStrengthPx: 24,
+        accentColor: '#0f172a',
+      },
+      {
+        id: 'el-video-16x9',
+        type: 'video',
+        label: 'Primary Video Player Layer',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        zIndex: 2,
+        opacity: 1,
+        visible: true,
+        paddingPx: 0,
+        borderRadiusPx: 0,
+        cropMode: 'contain',
+      },
+      {
+        id: 'el-chat-16x9',
+        type: 'chat-overlay',
+        label: 'Unified Multi-Platform Chat Box',
+        x: 72,
+        y: 12,
+        width: 26,
+        height: 72,
+        zIndex: 4,
+        opacity: 0.92,
+        visible: true,
+        paddingPx: 12,
+        borderRadiusPx: 12,
+        autoHideSec: 0,
+        accentColor: '#3EA6FF',
+      },
+      {
+        id: 'el-banner-16x9',
+        type: 'banner',
+        label: 'Lower-Third Broadcast Ticker',
+        x: 3,
+        y: 88,
+        width: 65,
+        height: 8,
+        zIndex: 5,
+        opacity: 0.95,
+        visible: true,
+        paddingPx: 10,
+        borderRadiusPx: 8,
+        autoHideSec: 0,
+        textContent: 'LIVE MULTI-STREAM • YOUTUBE • TWITCH • STEAM • INSTAGRAM',
+        accentColor: '#FF0000',
+      },
+    ],
+  },
+  {
+    id: 'layout-vertical-9x16',
+    name: 'Vertical 9:16 Mobile (Instagram Live / Shorts / TikTok)',
+    aspectRatio: '9:16',
+    canvasWidth: 1080,
+    canvasHeight: 1920,
+    targetFps: 30,
+    blurredBackgroundFill: true,
+    snapToGrid: true,
+    gridSizePercent: 2,
+    assignedPlatforms: ['instagram'],
+    elements: [
+      {
+        id: 'el-bg-9x16',
+        type: 'background-fill',
+        label: 'Blurred 9:16 Motion Backdrop',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        zIndex: 1,
+        opacity: 1,
+        visible: true,
+        blurStrengthPx: 36,
+        accentColor: '#1e1b4b',
+      },
+      {
+        id: 'el-banner-9x16',
+        type: 'banner',
+        label: 'Top Mobile Channel Header',
+        x: 6,
+        y: 4,
+        width: 88,
+        height: 7,
+        zIndex: 5,
+        opacity: 0.95,
+        visible: true,
+        paddingPx: 8,
+        borderRadiusPx: 999,
+        autoHideSec: 0,
+        textContent: '🔴 LIVE ON INSTAGRAM & YOUTUBE STUDIO',
+        accentColor: '#E1306C',
+      },
+      {
+        id: 'el-video-9x16',
+        type: 'video',
+        label: 'Centered Gameplay / Video Feed',
+        x: 0,
+        y: 16,
+        width: 100,
+        height: 44,
+        zIndex: 3,
+        opacity: 1,
+        visible: true,
+        paddingPx: 4,
+        borderRadiusPx: 14,
+        cropMode: 'center-crop',
+      },
+      {
+        id: 'el-chat-9x16',
+        type: 'chat-overlay',
+        label: 'Dedicated Mobile Chat Zone',
+        x: 5,
+        y: 63,
+        width: 90,
+        height: 32,
+        zIndex: 4,
+        opacity: 0.94,
+        visible: true,
+        paddingPx: 14,
+        borderRadiusPx: 16,
+        autoHideSec: 0,
+        accentColor: '#E1306C',
+      },
+    ],
   },
 ];
 
@@ -226,6 +406,9 @@ export const DEFAULT_STATE: PersistedAppState = {
   oauthCredentials: DEFAULT_OAUTH_CREDENTIALS,
   sessionHistory: SEEDED_SESSION_HISTORY,
   settings: DEFAULT_SETTINGS,
+  layoutProfiles: DEFAULT_LAYOUT_PROFILES,
+  activeLayoutProfileId: 'layout-horizontal-16x9',
+  enableSceneCompositor: false,
 };
 
 export class LocalStateStore {
@@ -276,14 +459,23 @@ export class LocalStateStore {
   }
 
   private mergeWithDefaults(partial: Partial<PersistedAppState>): PersistedAppState {
+    // Ensure new default platforms (Instagram Live & Steam Store Broadcast) are present in existing saved states
+    const mergedDestinations: StreamDestination[] =
+      Array.isArray(partial.destinations) && partial.destinations.length > 0
+        ? partial.destinations.map((d) => ({ ...d, status: 'idle' as const }))
+        : DEFAULT_DESTINATIONS.map((d) => ({ ...d }));
+
+    for (const defDest of DEFAULT_DESTINATIONS) {
+      if (!mergedDestinations.some((d) => d.id === defDest.id || d.platform === defDest.platform)) {
+        mergedDestinations.push({ ...defDest });
+      }
+    }
+
     return {
       playlist: Array.isArray(partial.playlist) ? partial.playlist : [],
       playlistMode: partial.playlistMode || 'sequential',
       bufferGuard: partial.bufferGuard ?? false,
-      destinations:
-        Array.isArray(partial.destinations) && partial.destinations.length > 0
-          ? partial.destinations.map((d) => ({ ...d, status: 'idle' }))
-          : DEFAULT_DESTINATIONS.map((d) => ({ ...d })),
+      destinations: mergedDestinations,
       schedule: partial.schedule || {
         enabled: false,
         targetIsoTime: null,
@@ -320,6 +512,12 @@ export class LocalStateStore {
         ...DEFAULT_SETTINGS,
         ...(partial.settings || {}),
       },
+      layoutProfiles:
+        Array.isArray(partial.layoutProfiles) && partial.layoutProfiles.length > 0
+          ? partial.layoutProfiles
+          : DEFAULT_LAYOUT_PROFILES,
+      activeLayoutProfileId: partial.activeLayoutProfileId || 'layout-horizontal-16x9',
+      enableSceneCompositor: partial.enableSceneCompositor ?? false,
     };
   }
 

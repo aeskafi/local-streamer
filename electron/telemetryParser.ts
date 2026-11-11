@@ -1,4 +1,4 @@
-import { GlobalEngineSettings, StreamDestination } from './types';
+import { GlobalEngineSettings, SceneLayoutProfile, StreamDestination } from './types';
 
 export interface ParsedProgressMetrics {
   frame?: number;
@@ -335,14 +335,36 @@ export const ASTATS_METADATA_FILTER =
 export interface PlatformBitratePolicy {
   effectiveVideoBitrateKbps: number;
   maxSafeVideoBitrateKbps: number;
-  limitingPlatform: 'twitch' | 'kick' | 'youtube' | 'custom';
+  limitingPlatform: 'instagram' | 'twitch' | 'steam' | 'kick' | 'youtube' | 'custom';
   requiresTranscodeForCap: boolean;
+  requiresVertical9x16: boolean;
+  audioSampleRateHz: 44100 | 48000;
+  forceLoopForSteam: boolean;
   advisoryMessage?: string;
 }
 
 /**
+ * Builds the FFmpeg `-vf` filter chain for a 9:16 Vertical (1080x1920) canvas
+ * or custom SceneLayoutProfile with blurred background fill and centered gameplay/video layer.
+ */
+export function buildSceneLayoutVideoFilter(profile?: SceneLayoutProfile): string | null {
+  if (!profile) return null;
+  if (profile.aspectRatio === '9:16') {
+    const w = profile.canvasWidth || 1080;
+    const h = profile.canvasHeight || 1920;
+    if (profile.blurredBackgroundFill) {
+      return `split=2[bg][fg];[bg]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},boxblur=20:10[bgblur];[fg]scale=${w}:${h}:force_original_aspect_ratio=decrease[fgscale];[bgblur][fgscale]overlay=(W-w)/2:(H-h)/2,format=yuv420p`;
+    }
+    return `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p`;
+  }
+  return null;
+}
+
+/**
  * Computes the safe video bitrate ceiling across all enabled RTMP/RTMPS destinations:
+ * - Instagram Live (RTMPS 9:16 1080x1920): 4000 kbps CBR ceiling, 44.1 kHz AAC, 2s keyframe (-g fps*2)
  * - Twitch: 6000 kbps official recommended CBR ceiling (8000 kbps hard ceiling before Error 2000)
+ * - Steam Store Broadcast (RTMP 16:9 1080p): 7000 kbps CBR recommended, continuous loop support
  * - Kick (AWS IVS RTMPS): 8000 kbps hard CBR ceiling
  * - YouTube Live: up to 51000 kbps (8000-12000 kbps recommended for 1080p60, 18000+ for 1440p60/4K)
  */
@@ -353,8 +375,14 @@ export function resolvePlatformBitratePolicy(
   enforcePlatformCap = true
 ): PlatformBitratePolicy {
   const enabled = destinations.filter((d) => d.enabled && d.rtmpUrl.trim().length > 0);
+  const hasInstagram = enabled.some(
+    (d) => d.platform === 'instagram' || /instagram\.com/i.test(d.rtmpUrl)
+  );
   const hasTwitch = enabled.some(
     (d) => d.platform === 'twitch' || /twitch\.tv/i.test(d.rtmpUrl)
+  );
+  const hasSteam = enabled.some(
+    (d) => d.platform === 'steam' || /steamcontent\.com|steampowered\.com/i.test(d.rtmpUrl)
   );
   const hasKick = enabled.some(
     (d) => d.platform === 'kick' || /live-video\.net|kick\.com/i.test(d.rtmpUrl)
@@ -368,9 +396,15 @@ export function resolvePlatformBitratePolicy(
     ? 'youtube'
     : 'custom';
 
-  if (hasTwitch) {
+  if (hasInstagram) {
+    maxSafeVideoBitrateKbps = 4500;
+    limitingPlatform = 'instagram';
+  } else if (hasTwitch) {
     maxSafeVideoBitrateKbps = 6000;
     limitingPlatform = 'twitch';
+  } else if (hasSteam) {
+    maxSafeVideoBitrateKbps = 7000;
+    limitingPlatform = 'steam';
   } else if (hasKick) {
     maxSafeVideoBitrateKbps = 8000;
     limitingPlatform = 'kick';
@@ -380,15 +414,23 @@ export function resolvePlatformBitratePolicy(
     ? Math.min(requestedBitrateKbps, maxSafeVideoBitrateKbps)
     : requestedBitrateKbps;
 
-  // Twitch & Kick reject or drop Direct Copy (-c:v copy) streams when the source file exceeds ~8200 kbps
-  const hardIngestCeilingKbps = hasTwitch || hasKick ? 8200 : 51000;
+  const hardIngestCeilingKbps = hasInstagram
+    ? 4800
+    : hasTwitch || hasKick || hasSteam
+      ? 8200
+      : 51000;
   const requiresTranscodeForCap =
-    enforcePlatformCap &&
-    (hasTwitch || hasKick) &&
-    sourceVideoBitrateKbps > hardIngestCeilingKbps;
+    (enforcePlatformCap &&
+      (hasInstagram || hasTwitch || hasKick || hasSteam) &&
+      sourceVideoBitrateKbps > hardIngestCeilingKbps) ||
+    hasInstagram;
+
+  const audioSampleRateHz: 44100 | 48000 = hasInstagram ? 44100 : 48000;
 
   let advisoryMessage: string | undefined;
-  if (requiresTranscodeForCap) {
+  if (hasInstagram) {
+    advisoryMessage = `Instagram Live (9:16 1080×1920 RTMPS) active: formatting 9:16 vertical canvas at ${effectiveVideoBitrateKbps} kbps CBR with 44.1 kHz AAC and 2s keyframe cadence.`;
+  } else if (requiresTranscodeForCap) {
     advisoryMessage = `Source video is ${sourceVideoBitrateKbps} kbps, which exceeds ${limitingPlatform.toUpperCase()}'s ${maxSafeVideoBitrateKbps} kbps CBR ingest limit. Automatically transcoding at ${effectiveVideoBitrateKbps} kbps CBR so ${limitingPlatform.toUpperCase()} does not reject the stream.`;
   } else if (enforcePlatformCap && requestedBitrateKbps > maxSafeVideoBitrateKbps) {
     advisoryMessage = `Capped target video bitrate from ${requestedBitrateKbps} kbps to ${effectiveVideoBitrateKbps} kbps to comply with ${limitingPlatform.toUpperCase()} ingest limits.`;
@@ -399,6 +441,9 @@ export function resolvePlatformBitratePolicy(
     maxSafeVideoBitrateKbps,
     limitingPlatform,
     requiresTranscodeForCap,
+    requiresVertical9x16: hasInstagram,
+    audioSampleRateHz,
+    forceLoopForSteam: hasSteam,
     advisoryMessage,
   };
 }
@@ -425,6 +470,7 @@ export function buildFfmpegMultiStreamCommand(
     enableAudioStats?: boolean;
     availableEncoders?: string[];
     seekOffsetSec?: number;
+    layoutProfile?: SceneLayoutProfile;
   }
 ): {
   args: string[];
@@ -468,7 +514,28 @@ export function buildFfmpegMultiStreamCommand(
   }
 
   const astatsSuffix = options?.enableAudioStats ? `,${ASTATS_METADATA_FILTER}` : '';
-  const shouldTranscodeForCap = Boolean(options?.forceTranscode || bitratePolicy.requiresTranscodeForCap);
+  const layoutFilter = buildSceneLayoutVideoFilter(
+    options?.layoutProfile ||
+      (bitratePolicy.requiresVertical9x16
+        ? {
+            id: 'auto-instagram-9x16',
+            name: 'Instagram 9:16 Vertical',
+            aspectRatio: '9:16',
+            canvasWidth: 1080,
+            canvasHeight: 1920,
+            targetFps: 30,
+            blurredBackgroundFill: true,
+            snapToGrid: true,
+            gridSizePercent: 2,
+            assignedPlatforms: ['instagram'],
+            elements: [],
+          }
+        : undefined)
+  );
+  const shouldTranscodeForCap = Boolean(
+    options?.forceTranscode || bitratePolicy.requiresTranscodeForCap || layoutFilter
+  );
+  const audioSampleRate = String(bitratePolicy.audioSampleRateHz || 48000);
 
   if (options?.bufferGuard && !options?.streamLoop) {
     const preSec = options.preRollSec ?? 3;
@@ -562,7 +629,7 @@ export function buildFfmpegMultiStreamCommand(
     };
   }
 
-  // Real-Time CBR Transcode Mode (when source bitrate exceeds Twitch/Kick CBR ceiling)
+  // Real-Time CBR Transcode Mode (when source bitrate exceeds Twitch/Kick CBR ceiling or 9:16 vertical layout is active)
   if (shouldTranscodeForCap) {
     const targetFps = Math.max(15, Math.min(60, Math.round(options?.fps || 30)));
     const gop = targetFps * keyintSec;
@@ -572,6 +639,8 @@ export function buildFfmpegMultiStreamCommand(
       vCodec === 'libx264'
         ? ['-c:v', 'libx264', '-preset', x264Preset, '-tune', 'zerolatency']
         : ['-c:v', vCodec];
+    const vfArgs = layoutFilter ? ['-vf', layoutFilter] : [];
+    const vfDisplay = layoutFilter ? `-vf "${layoutFilter}" ` : '';
 
     const args: string[] = [
       '-hide_banner',
@@ -584,6 +653,7 @@ export function buildFfmpegMultiStreamCommand(
       '0:v:0',
       '-map',
       `0:a:${audioIdx}?`,
+      ...vfArgs,
       ...encoderArgs,
       '-pix_fmt',
       'yuv420p',
@@ -602,7 +672,7 @@ export function buildFfmpegMultiStreamCommand(
       '-b:a',
       `${audioBitrate}k`,
       '-ar',
-      '48000',
+      audioSampleRate,
       '-af',
       afDirectExec,
       '-flags',
@@ -637,7 +707,7 @@ export function buildFfmpegMultiStreamCommand(
       );
     }
 
-    const displayCommand = `ffmpeg -re ${loopDisplay}-i "${filePath}" -map 0:v:0 -map 0:a:${audioIdx}? ${encoderArgs.join(' ')} -b:v ${videoBitrate}k -maxrate ${videoBitrate}k -bufsize ${videoBitrate * 2}k -g ${gop} -c:a aac -b:a ${audioBitrate}k -af ${afDirectDisplay} -flags +global_header -f tee "${displayTeeArg}"`;
+    const displayCommand = `ffmpeg -re ${loopDisplay}-i "${filePath}" -map 0:v:0 -map 0:a:${audioIdx}? ${vfDisplay}${encoderArgs.join(' ')} -b:v ${videoBitrate}k -maxrate ${videoBitrate}k -bufsize ${videoBitrate * 2}k -g ${gop} -c:a aac -b:a ${audioBitrate}k -ar ${audioSampleRate} -af ${afDirectDisplay} -flags +global_header -f tee "${displayTeeArg}"`;
 
     return {
       args,

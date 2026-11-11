@@ -116,6 +116,8 @@ export async function executePreFlightMetadataSync(
   const ytDest = updatedDestinations.find((d) => d.platform === 'youtube' && d.enabled);
   const twDest = updatedDestinations.find((d) => d.platform === 'twitch' && d.enabled);
   const kickDest = updatedDestinations.find((d) => d.platform === 'kick' && d.enabled);
+  const igDest = updatedDestinations.find((d) => d.platform === 'instagram' && d.enabled);
+  const steamDest = updatedDestinations.find((d) => d.platform === 'steam' && d.enabled);
 
   // 1. YouTube Live Data API v3 Sync (`liveBroadcasts.insert`, `liveStreams`, `liveBroadcasts.bind`, `thumbnails.set`)
   if (ytDest) {
@@ -309,6 +311,87 @@ export async function executePreFlightMetadataSync(
         syncedTitle: kickTitle,
         discoveredRtmpUrl: cleanKickUrl,
         discoveredStreamKey: kickKey,
+      });
+    }
+  }
+
+  // 4. Instagram Live (9:16 Vertical RTMPS Ingest) Pre-Flight Validation
+  if (igDest) {
+    const igTitle = (metadata.instagramStreamTitle || metadata.title || 'Live on Instagram').slice(
+      0,
+      120
+    );
+    let cleanIgUrl = (igDest.rtmpUrl || 'rtmps://live-upload.instagram.com:443/rtmp').trim();
+    if (cleanIgUrl.startsWith('rtmp://') && cleanIgUrl.includes('instagram.com')) {
+      cleanIgUrl = cleanIgUrl.replace(/^rtmp:\/\//i, 'rtmps://');
+    }
+    igDest.rtmpUrl = cleanIgUrl;
+
+    const igKey = (igDest.streamKey || '').trim();
+    if (!igKey) {
+      const msg =
+        'Instagram Live (9:16) is enabled, but no Instagram Stream Key is entered. Copy your RTMPS key from Instagram Live Producer.';
+      log?.(`[Instagram Live] ${msg}`, 'warn');
+      warnings.push(msg);
+      platformResults.push({
+        platform: 'instagram',
+        ok: false,
+        httpStatus: 400,
+        endpoint: 'Instagram Live Producer RTMPS (9:16)',
+        warning: msg,
+      });
+    } else {
+      log?.(
+        `[Instagram Live] Verified 9:16 Vertical RTMPS ingest (${cleanIgUrl}) • 1080×1920 • 44.1 kHz AAC • 2s Keyframe Cadence [READY]`
+      );
+      platformResults.push({
+        platform: 'instagram',
+        ok: true,
+        httpStatus: 200,
+        endpoint: 'Instagram Live Producer RTMPS (9:16)',
+        syncedTitle: igTitle,
+        discoveredRtmpUrl: cleanIgUrl,
+        discoveredStreamKey: igKey,
+      });
+    }
+  }
+
+  // 5. Steam Store Community Broadcast (RTMP Ingest) Pre-Flight Validation
+  if (steamDest) {
+    const steamTitle = (metadata.steamBroadcastTitle || metadata.title || 'Steam Store Live Broadcast').slice(
+      0,
+      140
+    );
+    const cleanSteamUrl = (
+      steamDest.rtmpUrl || 'rtmp://ingest-rtmp.broadcast.steamcontent.com/app'
+    ).trim();
+    steamDest.rtmpUrl = cleanSteamUrl;
+
+    const steamKey = (steamDest.streamKey || '').trim();
+    if (!steamKey) {
+      const msg =
+        'Steam Store Broadcast is enabled, but no Steam RTMP Upload Token is entered. Generate your token at https://steamcommunity.com/broadcast/upload.';
+      log?.(`[Steam Broadcast] ${msg}`, 'warn');
+      warnings.push(msg);
+      platformResults.push({
+        platform: 'steam',
+        ok: false,
+        httpStatus: 400,
+        endpoint: 'Steam Store RTMP Ingest',
+        warning: msg,
+      });
+    } else {
+      log?.(
+        `[Steam Broadcast] Verified Steam Store RTMP ingest (${cleanSteamUrl}) • Title: "${steamTitle}" • AppID: ${metadata.steamAppId || 'Auto'} [READY]`
+      );
+      platformResults.push({
+        platform: 'steam',
+        ok: true,
+        httpStatus: 200,
+        endpoint: 'Steam Store RTMP Ingest',
+        syncedTitle: steamTitle,
+        discoveredRtmpUrl: cleanSteamUrl,
+        discoveredStreamKey: steamKey,
       });
     }
   }

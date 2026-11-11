@@ -2,6 +2,7 @@ export type BinarySource = 'system' | 'bundled' | 'missing';
 
 export type StudioNavTab =
   | 'studio'
+  | 'layout-designer'
   | 'broadcast-hub'
   | 'integrations'
   | 'analytics'
@@ -49,8 +50,93 @@ export interface MediaItem {
   error?: string;
 }
 
-export type DestinationPlatform = 'youtube' | 'twitch' | 'kick' | 'custom';
+export type DestinationPlatform =
+  | 'youtube'
+  | 'twitch'
+  | 'kick'
+  | 'instagram'
+  | 'steam'
+  | 'custom';
 export type DestinationStatus = 'idle' | 'connecting' | 'active' | 'dropped';
+export type SceneAspectRatio = '16:9' | '9:16' | '1:1';
+export type SceneElementType = 'video' | 'chat-overlay' | 'background-fill' | 'banner' | 'badge';
+
+export interface SceneElement {
+  id: string;
+  type: SceneElementType;
+  label: string;
+  x: number; // Normalized percentage 0..100
+  y: number; // Normalized percentage 0..100
+  width: number; // Normalized percentage 5..100
+  height: number; // Normalized percentage 5..100
+  zIndex: number;
+  opacity: number; // 0.1..1.0
+  visible: boolean;
+  locked?: boolean;
+  paddingPx?: number;
+  borderRadiusPx?: number;
+  autoHideSec?: number; // 0 = never hide
+  textContent?: string;
+  accentColor?: string;
+  blurStrengthPx?: number;
+  cropMode?: 'contain' | 'cover' | 'center-crop';
+}
+
+export interface SceneLayoutProfile {
+  id: string;
+  name: string;
+  aspectRatio: SceneAspectRatio;
+  canvasWidth: number;
+  canvasHeight: number;
+  targetFps: 30 | 60;
+  blurredBackgroundFill: boolean;
+  snapToGrid: boolean;
+  gridSizePercent: number;
+  assignedPlatforms: DestinationPlatform[];
+  elements: SceneElement[];
+}
+
+export type ChatPlatformOrigin = 'youtube' | 'twitch' | 'steam' | 'kick' | 'instagram' | 'system';
+
+export interface ChatBadgeItem {
+  id: string;
+  label: string;
+  color: string;
+}
+
+export interface UnifiedChatMessage {
+  id: string;
+  platform: ChatPlatformOrigin;
+  username: string;
+  displayName: string;
+  avatarUrl?: string;
+  color: string;
+  message: string;
+  badges: ChatBadgeItem[];
+  emotes?: Array<{ code: string; url?: string }>;
+  timestamp: number;
+  isHighlighted?: boolean;
+}
+
+export interface ChatAggregatorStatus {
+  running: boolean;
+  connectedPlatforms: ChatPlatformOrigin[];
+  totalMessagesReceived: number;
+  twitchChannel?: string;
+  youtubeLiveChatId?: string;
+  steamBroadcastId?: string;
+}
+
+export interface CompositorTelemetry {
+  active: boolean;
+  fps: number;
+  framesRendered: number;
+  droppedFrames: number;
+  canvasWidth: number;
+  canvasHeight: number;
+  aspectRatio: SceneAspectRatio;
+  bufferPoolSizeMb: number;
+}
 
 export interface StreamDestination {
   id: string;
@@ -60,6 +146,7 @@ export interface StreamDestination {
   streamKey: string;
   enabled: boolean;
   status: DestinationStatus;
+  layoutProfileId?: string;
 }
 
 export interface ScheduleConfig {
@@ -201,6 +288,10 @@ export interface BroadcastMetadata {
   kickStreamTitle?: string;
   kickLanguage?: string;
   kickMatureContent?: boolean;
+  // Instagram & Steam Broadcast Specifics
+  instagramStreamTitle?: string;
+  steamBroadcastTitle?: string;
+  steamAppId?: string;
   // Pre-Flight Behavior
   enablePreFlightSync: boolean;
 }
@@ -218,7 +309,7 @@ export interface TwitchCategoryOption {
   boxArtUrl?: string;
 }
 
-export type PreFlightPlatformId = 'youtube' | 'twitch' | 'kick';
+export type PreFlightPlatformId = 'youtube' | 'twitch' | 'kick' | 'instagram' | 'steam';
 
 export interface PreFlightPlatformResult {
   platform: PreFlightPlatformId;
@@ -270,6 +361,8 @@ export type BitrateProfileId =
   | 'youtube-4k60'
   | 'twitch-1080p60'
   | 'kick-1080p60'
+  | 'instagram-vertical-9x16'
+  | 'steam-1080p60'
   | 'multistream-safe'
   | 'custom';
 
@@ -312,6 +405,9 @@ export interface PersistedAppState {
   oauthCredentials: OAuthClientCredentials;
   sessionHistory: BroadcastSessionRecord[];
   settings: GlobalEngineSettings;
+  layoutProfiles?: SceneLayoutProfile[];
+  activeLayoutProfileId?: string;
+  enableSceneCompositor?: boolean;
 }
 
 export interface StartBroadcastPayload {
@@ -323,6 +419,9 @@ export interface StartBroadcastPayload {
   skipPreFlight?: boolean;
   metadata?: BroadcastMetadata;
   settings?: GlobalEngineSettings;
+  layoutProfile?: SceneLayoutProfile;
+  activeLayoutProfile?: SceneLayoutProfile;
+  enableSceneCompositor?: boolean;
 }
 
 export interface StartBroadcastResponse {
@@ -349,6 +448,7 @@ export interface ElectronBridgeAPI {
     destinations: StreamDestination[];
     settings?: GlobalEngineSettings;
     bufferGuard?: boolean;
+    layoutProfile?: SceneLayoutProfile;
   }) => Promise<string>;
   configureSchedule: (schedule: ScheduleConfig) => Promise<ScheduleConfig>;
   // OAuth 2.0 & Accounts
@@ -387,6 +487,23 @@ export interface ElectronBridgeAPI {
   minimizeWindow?: () => Promise<{ ok: boolean }>;
   exportConfigBundle?: () => Promise<{ ok: boolean; path?: string; error?: string }>;
   importConfigBundle?: () => Promise<{ ok: boolean; state?: PersistedAppState; error?: string }>;
+  // Multi-Platform Chat Aggregator Bus
+  startChatAggregator?: (config?: {
+    twitchChannel?: string;
+    youtubeBroadcastId?: string;
+    youtubeLiveChatId?: string;
+    steamBroadcastId?: string;
+    enableDemoPulse?: boolean;
+  }) => Promise<ChatAggregatorStatus>;
+  stopChatAggregator?: () => Promise<ChatAggregatorStatus>;
+  getChatStatus?: () => Promise<ChatAggregatorStatus>;
+  sendSimulatedChatMessage?: (payload: {
+    platform: ChatPlatformOrigin;
+    username?: string;
+    message: string;
+  }) => Promise<UnifiedChatMessage>;
+  onChatMessage?: (callback: (msg: UnifiedChatMessage) => void) => () => void;
+  onChatStatus?: (callback: (status: ChatAggregatorStatus) => void) => () => void;
   // Subscriptions
   onTelemetry: (callback: (snapshot: TelemetrySnapshot) => void) => () => void;
   onLog: (callback: (entry: LogEntry) => void) => () => void;

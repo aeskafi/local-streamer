@@ -15,6 +15,7 @@ import {
   MediaItem,
   PlaylistMode,
   PreviewFramePayload,
+  SceneLayoutProfile,
   StartBroadcastPayload,
   StreamDestination,
   SystemHealthInfo,
@@ -64,6 +65,7 @@ export class FfmpegEngine extends EventEmitter {
   private activeBufferGuard = false;
   private destinations: StreamDestination[] = [];
   private settings?: GlobalEngineSettings;
+  private layoutProfile?: SceneLayoutProfile;
   private streamTitle = 'Live Broadcast';
   private currentIndex = 0;
   private sessionStartMs = 0;
@@ -451,6 +453,7 @@ export class FfmpegEngine extends EventEmitter {
     this.bufferGuard = payload.bufferGuard ?? false;
     this.destinations = [...enabledDestinations];
     this.settings = payload.settings;
+    this.layoutProfile = payload.layoutProfile;
     this.streamTitle = payload.metadata?.title || 'Live Broadcast';
     this.currentIndex = payload.startIndex ?? 0;
     this.isStoppingGracefully = false;
@@ -611,6 +614,7 @@ export class FfmpegEngine extends EventEmitter {
       preRollSec: 3,
       postRollSec: 3,
       settings: this.settings,
+      layoutProfile: this.layoutProfile,
       enablePreviewPipe: enablePreview,
       enableAudioStats: true,
       availableEncoders: this.getAvailableEncoders(),

@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
   AudioLevelsPayload,
   BroadcastMetadata,
+  ChatAggregatorStatus,
+  ChatPlatformOrigin,
   ConnectedAccount,
   ElectronBridgeAPI,
   GlobalEngineSettings,
@@ -11,10 +13,12 @@ import {
   PostStreamCountdownPayload,
   PostStreamPowerAction,
   PreviewFramePayload,
+  SceneLayoutProfile,
   ScheduleConfig,
   StartBroadcastPayload,
   StreamDestination,
   TelemetrySnapshot,
+  UnifiedChatMessage,
 } from './types';
 
 const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => string } = {
@@ -32,6 +36,7 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
     destinations: StreamDestination[];
     settings?: GlobalEngineSettings;
     bufferGuard?: boolean;
+    layoutProfile?: SceneLayoutProfile;
   }) => ipcRenderer.invoke('stream:previewCommand', payload),
   configureSchedule: (schedule: ScheduleConfig) => ipcRenderer.invoke('schedule:configure', schedule),
 
@@ -61,6 +66,33 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
   minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
   exportConfigBundle: () => ipcRenderer.invoke('config:export'),
   importConfigBundle: () => ipcRenderer.invoke('config:import'),
+
+  // Multi-Platform Chat Aggregator Bus
+  startChatAggregator: (config?: {
+    twitchChannel?: string;
+    youtubeBroadcastId?: string;
+    youtubeLiveChatId?: string;
+    steamBroadcastId?: string;
+    enableDemoPulse?: boolean;
+  }) => ipcRenderer.invoke('chat:start', config),
+  stopChatAggregator: () => ipcRenderer.invoke('chat:stop'),
+  getChatStatus: () => ipcRenderer.invoke('chat:status'),
+  sendSimulatedChatMessage: (payload: {
+    platform: ChatPlatformOrigin;
+    username?: string;
+    message: string;
+  }) => ipcRenderer.invoke('chat:sendSimulated', payload),
+  onChatMessage: (callback: (msg: UnifiedChatMessage) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, msg: UnifiedChatMessage) => callback(msg);
+    ipcRenderer.on('chat:message', handler);
+    return () => ipcRenderer.removeListener('chat:message', handler);
+  },
+  onChatStatus: (callback: (status: ChatAggregatorStatus) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, status: ChatAggregatorStatus) =>
+      callback(status);
+    ipcRenderer.on('chat:status', handler);
+    return () => ipcRenderer.removeListener('chat:status', handler);
+  },
 
   // Subscriptions
   onTelemetry: (callback: (snapshot: TelemetrySnapshot) => void) => {

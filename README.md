@@ -2,7 +2,7 @@
 
 <div align="center">
 
-**A standalone, 100% local, cross-platform desktop broadcast studio engineered with the YouTube Studio production design system for streaming pre-recorded video files directly to multiple live RTMP/RTMPS destinations (YouTube Live, Twitch, Kick, and Custom RTMP) simultaneously—complete with OAuth 2.0 channel authorization, quota-optimized metadata & 16:9 thumbnail synchronization, zero-CPU `-c:v copy` streaming, live `pipe:3` confidence monitoring, stereo VU metering, and automatic RTMP pipe recovery.**
+**A standalone, 100% local, cross-platform desktop broadcast studio engineered with the YouTube Studio production design system for streaming pre-recorded video files directly to multiple live RTMP/RTMPS destinations (YouTube Live, Twitch, Kick, Instagram Live 9:16, Steam Store Broadcast, and Custom RTMP) simultaneously—complete with an interactive 16:9 & 9:16 Scene & Layout Designer, Multi-Platform Live Chat Aggregator & Overlay Compositor, OAuth 2.0 channel authorization, quota-optimized metadata & thumbnail synchronization, zero-CPU `-c:v copy` streaming, live `pipe:3` confidence monitoring, stereo VU metering, and automatic RTMP pipe recovery.**
 
 [![Electron](https://img.shields.io/badge/Electron-34.x-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19.0-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -113,11 +113,16 @@ Implemented in [`electron/ffmpegEngine.ts`](electron/ffmpegEngine.ts) and [`elec
   - Prevents software `libx264` re-encoding bottlenecks on long 1080p60/1080p30 OBS recordings so streams run at rock-solid `1.0x` real-time speed with near-zero CPU load.
 - **Smart Platform CBR Bitrate Optimizer (YouTube vs. Kick vs. Twitch — [`resolvePlatformBitratePolicy`](electron/telemetryParser.ts)):**
   - Automatically adapts target video bitrate and CBR protection to the active RTMP/RTMPS destinations:
-    | Platform | Recommended 1080p60 | Max Ingest Ceiling | Keyframe (`-g`) | Ingest Protocol & Behavior |
+    | Platform | Recommended Resolution & CBR | Max Ingest Ceiling | Keyframe (`-g`) | Ingest Protocol & Behavior |
     | :--- | :--- | :--- | :--- | :--- |
-    | **YouTube Live** | `8,000`–`12,000 kbps` (`18,000k` 1440p / `35,000k` 4K) | `51,000 kbps` | `2s` (`-g 60`) | `rtmp://a.rtmp.youtube.com/live2` — Google transcodes all streams (VP9/AV1), so `-c:v copy` works at any source bitrate. |
-    | **Kick** | `6,000`–`8,000 kbps` CBR | `8,000 kbps` CBR | `2s` (`-g 60`) | `rtmps://...global-contribute.live-video.net/app` (AWS IVS) — Auto-normalizes `rtmp://` to `rtmps://.../app` and caps CBR at `8,000 kbps`. |
-    | **Twitch** | `6,000 kbps` CBR (`1080p60`) | `6,000 kbps` (`8,000k` hard limit) | `2s` (`-g 60`) | Regional `rtmp://live-*.twitch.tv/app` — Auto-transcodes $>8,200\text{ kbps}$ source recordings down to `6,000 kbps` CBR to prevent Twitch **Error 2000**. |
+    | **YouTube Live** | `1920×1080` (`16:9`) • `8,000`–`12,000 kbps` (`18,000k` 1440p / `35,000k` 4K) | `51,000 kbps` | `2s` (`-g 60`) | `rtmp://a.rtmp.youtube.com/live2` — Google transcodes all streams (VP9/AV1), so `-c:v copy` works at any source bitrate. |
+    | **Kick** | `1920×1080` (`16:9`) • `6,000`–`8,000 kbps` CBR | `8,000 kbps` CBR | `2s` (`-g 60`) | `rtmps://...global-contribute.live-video.net/app` (AWS IVS) — Auto-normalizes `rtmp://` to `rtmps://.../app` and caps CBR at `8,000 kbps`. |
+    | **Steam Store Broadcast** | `1920×1080` (`16:9`) • `5,000`–`7,000 kbps` CBR | `7,000 kbps` CBR | `2s` (`-g 60`) | `rtmp://ingest-rtmp.broadcast.steamcontent.com/app` — Supports continuous `-stream_loop -1` store page broadcasts with `7,000 kbps` CBR cap. |
+    | **Twitch** | `1920×1080` (`16:9`) • `6,000 kbps` CBR | `6,000 kbps` (`8,000k` hard limit) | `2s` (`-g 60`) | Regional `rtmp://live-*.twitch.tv/app` — Auto-transcodes $>8,200\text{ kbps}$ source recordings down to `6,000 kbps` CBR to prevent Twitch **Error 2000**. |
+    | **Instagram Live (`9:16`)** | `1080×1920` (`9:16` Vertical) • `3,500`–`4,500 kbps` CBR | `4,500 kbps` CBR | `2s` (`-g 60`) | `rtmps://live-upload.instagram.com:443/rtmp` — Applies automatic `1080×1920` blurred background fill + centered video filter (`buildSceneLayoutVideoFilter`) and `44.1 kHz` AAC (`-ar 44100`). |
+- **Dynamic Scene & Layout Designer (`16:9` & `9:16` Vertical) + Multi-Platform Chat Overlay ([`LayoutDesignerView.tsx`](src/views/LayoutDesignerView.tsx), [`sceneCompositor.ts`](src/lib/sceneCompositor.ts), [`chatAggregator.ts`](electron/chatAggregator.ts)):**
+  - **Interactive Composition Canvas:** Drag, resize, grid-snap, center-align, and z-order scene layers (`video` source, `chat-overlay`, `background-fill` blur, and `banner` branding) across `16:9` (`1920×1080`) and `9:16` (`1080×1920`) aspect ratios with per-destination layout profile assignment.
+  - **Unified Multi-Platform Chat Bus:** Ingests real-time chat from **Twitch IRC over TLS (`irc.chat.twitch.tv:6697`)**, **YouTube LiveChat polling**, and **Steam Broadcast chat** into a normalized `UnifiedChatMessage` stream with zero-GC `FrameBufferRingPool` compositing.
 - **Synchronized `pipe:3` Confidence Monitor + `tpad` Buffer Guard (`<= 2 min` clips):**
   - Extracts `320×180` MJPEG preview frames at `2 FPS` over `pipe:3` while keeping `Output #0` (RTMP tee muxer) and `Output #1` (`pipe:3`) header-synchronized with zero frame-burst stalls.
 - **Smart Multi-Track OBS Audio Selection:**
@@ -221,11 +226,12 @@ local-streamer/
 │   ├── auth/oauthServer.ts          # Local HTTP loopback OAuth 2.0 listener (127.0.0.1:8989) & token vault
 │   ├── platforms/youtube-api.ts     # Quota-optimized YouTube Data API v3 sync & live thumbnail re-application
 │   ├── platforms/twitch-api.ts      # Twitch Helix channel metadata, category search & stream key discovery
+│   ├── chatAggregator.ts            # Unified Twitch IRC TLS, YouTube LiveChat & Steam chat aggregator bus
 │   ├── ffmpegEngine.ts              # FFmpeg process manager, -c:v copy optimizer, pipe:3 & auto-reconnect
 │   ├── powerManager.ts              # Cross-platform OS Auto Sleep / Auto Shut Down engine (Linux/Win/macOS)
-│   ├── telemetryParser.ts           # FFmpeg CLI builder, progress parser & real-time audio astats parser
-│   ├── preFlightSync.ts             # Atomic Pre-Flight orchestrator before FFmpeg execution
-│   ├── storage.ts                   # Persistent JSON state & session history store
+│   ├── telemetryParser.ts           # FFmpeg CLI builder, 9:16 filter builder, CBR optimizer & astats parser
+│   ├── preFlightSync.ts             # Atomic Pre-Flight orchestrator (YouTube, Twitch, Kick, Instagram, Steam)
+│   ├── storage.ts                   # Persistent JSON state, layout profiles & session history store
 │   └── main.ts                      # Electron main process, IPC handlers, native dialogs & system tray
 ├── src/
 │   ├── components/
@@ -237,11 +243,14 @@ local-streamer/
 │   │   └── hud/                     # LivePreviewCanvas (pipe:3 2fps MJPEG) & AudioVUMeter (stereo dBFS)
 │   ├── views/
 │   │   ├── LiveControlRoomView.tsx  # Main YouTube Studio Live Control Room workspace
+│   │   ├── LayoutDesignerView.tsx   # Interactive 16:9 & 9:16 Scene Layout Designer & Live Chat Overlay studio
 │   │   ├── BroadcastHubView.tsx     # Subtitles & universal metadata preset hub
 │   │   ├── IntegrationsView.tsx     # Stream keys & OAuth 2.0 account vault
 │   │   ├── AnalyticsView.tsx        # 28px KPI cards, throughput charts & 72px-row session audit table
 │   │   └── SettingsView.tsx         # Hardware acceleration, EBU R128 loudnorm & BRB slate settings
-│   ├── lib/thumbnail.ts             # Client-side 1280x720 (16:9) JPEG <2MB thumbnail normalizer
+│   ├── lib/
+│   │   ├── sceneCompositor.ts       # OffscreenCanvas compositor & zero-GC FrameBufferRingPool
+│   │   └── thumbnail.ts             # Client-side 1280x720 (16:9) JPEG <2MB thumbnail normalizer
 │   └── index.css                    # YouTube Studio Dark/Light design tokens & typography scale
 └── scripts/
     ├── launch-deck.sh               # Steam Deck auto-build (~3s) & launch script

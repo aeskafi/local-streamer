@@ -6,6 +6,7 @@ import { BottomActionBar } from './components/BottomActionBar';
 import { StudioToastContainer } from './components/StudioToast';
 import { ChannelConnectWizardModal } from './components/ChannelConnectWizardModal';
 import { LiveControlRoomView } from './views/LiveControlRoomView';
+import { LayoutDesignerView } from './views/LayoutDesignerView';
 import { BroadcastHubView } from './views/BroadcastHubView';
 import { IntegrationsView } from './views/IntegrationsView';
 import { AnalyticsView } from './views/AnalyticsView';
@@ -83,6 +84,16 @@ export const App: React.FC = () => {
     quitApplication,
     exportConfigBundle,
     importConfigBundle,
+    layoutProfiles,
+    activeLayoutProfileId,
+    selectLayoutProfile,
+    updateLayoutProfile,
+    assignDestinationLayout,
+    chatMessages,
+    chatStatus,
+    startChatAggregator,
+    stopChatAggregator,
+    sendSimulatedChat,
   } = useStreamerTelemetry();
 
   const [connectWizard, setConnectWizard] = useState<{
@@ -252,6 +263,23 @@ export const App: React.FC = () => {
               onUpdateCredentials={updateOAuthCredentials}
               onToggleBrbSlate={toggleBrbSlate}
               onClearLogs={clearLogs}
+            />
+          )}
+
+          {activeTab === 'layout-designer' && (
+            <LayoutDesignerView
+              layoutProfiles={layoutProfiles}
+              activeLayoutProfileId={activeLayoutProfileId}
+              destinations={destinations}
+              previewFrame={previewFrame}
+              chatMessages={chatMessages}
+              chatStatus={chatStatus}
+              onSelectLayoutProfile={selectLayoutProfile}
+              onUpdateLayoutProfile={updateLayoutProfile}
+              onAssignDestinationLayout={assignDestinationLayout}
+              onStartChatAggregator={startChatAggregator}
+              onStopChatAggregator={stopChatAggregator}
+              onSendSimulatedChat={sendSimulatedChat}
             />
           )}
 

@@ -1960,6 +1960,28 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                               <ExternalLink className="w-3 h-3" />
                             </a>
                           )}
+                          {dest.platform === 'instagram' && (
+                            <a
+                              href="https://www.instagram.com/"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] text-[#E1306C] hover:underline"
+                            >
+                              <span>Instagram Live Producer (9:16 RTMPS)</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                          {dest.platform === 'steam' && (
+                            <a
+                              href="https://steamcommunity.com/broadcast/upload"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] text-[#1A9FFF] hover:underline"
+                            >
+                              <span>Get Steam RTMP Upload Token</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
                         </div>
                         <input
                           type="text"
