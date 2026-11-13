@@ -4,18 +4,28 @@ import {
   Cpu,
   Download,
   Eye,
+  Film,
+  FolderOpen,
+  Image as ImageIcon,
+  Layers,
   LogOut,
   Moon,
+  Palette,
   Power,
+  Radio,
   Settings2,
   Sliders,
+  Sparkles,
   Terminal,
+  Type,
   Upload,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   AudioNormalizationMode,
   BitrateProfileId,
+  BrbSlateSourceType,
   GlobalEngineSettings,
   HardwareAccelMode,
   PostStreamPowerAction,
@@ -27,6 +37,7 @@ interface SettingsViewProps {
   health: SystemHealthInfo;
   commandPreview: string;
   onUpdateSettings: (patch: Partial<GlobalEngineSettings>) => void;
+  onSelectBrbMedia?: (type: 'video' | 'image') => Promise<{ path: string; name: string } | null>;
   onExportConfig?: () => void;
   onImportConfig?: () => void;
   onRequestExitApp?: () => void;
@@ -152,6 +163,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   health,
   commandPreview,
   onUpdateSettings,
+  onSelectBrbMedia,
   onExportConfig,
   onImportConfig,
   onRequestExitApp,
@@ -530,52 +542,286 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </section>
 
-          {/* Emergency Panic BRB Slate Config */}
-          <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-3.5">
-            <div className="flex items-center gap-2 border-b border-zinc-800/80 pb-3">
-              <AlertOctagon className="w-4 h-4 text-amber-400" />
-              <h2 className="text-sm font-semibold text-zinc-100">
-                Emergency BRB / Intermission Slate
-              </h2>
+          {/* Emergency Panic BRB Intermission Studio Config */}
+          <section className="bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+              <div className="flex items-center gap-2">
+                <AlertOctagon className="w-4 h-4 text-amber-400" />
+                <h2 className="text-sm font-semibold text-zinc-100">
+                  BRB Intermission Studio (Panic / Break Slate)
+                </h2>
+              </div>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-amber-300 uppercase tracking-wider font-semibold">
+                Mode: {settings.brbSlateSourceType || 'slate'}
+              </span>
             </div>
 
-            <div>
-              <label className="text-xs font-medium text-zinc-300 block mb-1.5">
-                Slate Headline Text
-              </label>
-              <input
-                type="text"
-                value={settings.brbSlateTitle}
-                onChange={(e) => onUpdateSettings({ brbSlateTitle: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-[13px] text-zinc-100"
-              />
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              When you click the <strong>BRB Slate</strong> button, the main playlist video seamlessly pauses at the exact second and loops your selected BRB intermission media. Upon clicking <strong>Resume Live</strong>, streaming continues from the exact paused position.
+            </p>
+
+            {/* Source Type Selector Grid (4 types) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[
+                {
+                  id: 'slate' as BrbSlateSourceType,
+                  label: 'Text Slate',
+                  desc: 'Studio title & subtitle card',
+                  icon: Type,
+                },
+                {
+                  id: 'video' as BrbSlateSourceType,
+                  label: 'Video Loop',
+                  desc: 'Infinite custom video loop',
+                  icon: Film,
+                },
+                {
+                  id: 'image' as BrbSlateSourceType,
+                  label: 'Still Image',
+                  desc: 'High-res card or poster',
+                  icon: ImageIcon,
+                },
+                {
+                  id: 'layout' as BrbSlateSourceType,
+                  label: 'Layout Overlays',
+                  desc: 'BRB with active live chat',
+                  icon: Layers,
+                },
+              ].map((opt) => {
+                const Icon = opt.icon;
+                const active = (settings.brbSlateSourceType || 'slate') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateSettings({ brbSlateSourceType: opt.id })}
+                    className={`p-2.5 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between ${
+                      active
+                        ? 'bg-amber-500/15 border-amber-500/60 text-zinc-100 shadow-sm'
+                        : 'bg-zinc-950/80 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <Icon className={`w-4 h-4 ${active ? 'text-amber-400' : 'text-zinc-400'}`} />
+                      {active && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                      )}
+                    </div>
+                    <div className="mt-2">
+                      <div className="text-xs font-semibold">{opt.label}</div>
+                      <div className="text-[10px] text-zinc-400 mt-0.5 leading-tight">{opt.desc}</div>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
-            <div>
-              <label className="text-xs font-medium text-zinc-300 block mb-1.5">
-                Slate Subtitle Banner
-              </label>
-              <input
-                type="text"
-                value={settings.brbSlateSubtitle}
-                onChange={(e) => onUpdateSettings({ brbSlateSubtitle: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-[13px] text-zinc-100"
-              />
+            {/* Media File Pickers for Video & Image modes */}
+            {(settings.brbSlateSourceType === 'video' || (!settings.brbSlateSourceType && settings.brbCustomVideoPath)) && (
+              <div className="p-3.5 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-zinc-200 flex items-center gap-1.5">
+                    <Film className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Custom Intermission Video Loop</span>
+                  </label>
+                  {onSelectBrbMedia && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectBrbMedia('video')}
+                      className="px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-medium text-amber-300 flex items-center gap-1 cursor-pointer"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      <span>Browse Video...</span>
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={settings.brbCustomVideoPath || ''}
+                    onChange={(e) =>
+                      onUpdateSettings({ brbCustomVideoPath: e.target.value.trim() || null })
+                    }
+                    placeholder="Select or enter video path (.mp4, .mov, .mkv)"
+                    className="flex-1 px-3 py-1.5 rounded bg-zinc-900 border border-zinc-800 font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
+                  />
+                  {settings.brbCustomVideoPath && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ brbCustomVideoPath: null })}
+                      className="p-1.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200"
+                      title="Clear custom video"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {settings.brbSlateSourceType === 'image' && (
+              <div className="p-3.5 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-zinc-200 flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Custom Intermission Still Image</span>
+                  </label>
+                  {onSelectBrbMedia && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectBrbMedia('image')}
+                      className="px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-medium text-amber-300 flex items-center gap-1 cursor-pointer"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      <span>Browse Image...</span>
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={settings.brbCustomImagePath || ''}
+                    onChange={(e) =>
+                      onUpdateSettings({ brbCustomImagePath: e.target.value.trim() || null })
+                    }
+                    placeholder="Select or enter image path (.png, .jpg, .webp)"
+                    className="flex-1 px-3 py-1.5 rounded bg-zinc-900 border border-zinc-800 font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
+                  />
+                  {settings.brbCustomImagePath && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ brbCustomImagePath: null })}
+                      className="p-1.5 rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200"
+                      title="Clear custom image"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Text Customization Inputs */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1">
+                  Headline Text
+                </label>
+                <input
+                  type="text"
+                  value={settings.brbSlateTitle}
+                  onChange={(e) => onUpdateSettings({ brbSlateTitle: e.target.value })}
+                  placeholder="BE RIGHT BACK"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-[13px] text-zinc-100"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1">
+                  Subtitle Banner
+                </label>
+                <input
+                  type="text"
+                  value={settings.brbSlateSubtitle}
+                  onChange={(e) => onUpdateSettings({ brbSlateSubtitle: e.target.value })}
+                  placeholder="STREAM INTERMISSION • STAND BY"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-[13px] text-zinc-100"
+                />
+              </div>
             </div>
 
-            <div>
-              <label className="text-xs font-medium text-zinc-300 block mb-1.5">
-                Custom Intermission Loop Video Path (Optional)
-              </label>
+            {/* Colors and Overlays Toggle */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1">
+                  Card Background Color
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={settings.brbBackgroundColor || '#0f172a'}
+                    onChange={(e) => onUpdateSettings({ brbBackgroundColor: e.target.value })}
+                    className="w-8 h-8 rounded border border-zinc-700 bg-transparent cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={settings.brbBackgroundColor || '#0f172a'}
+                    onChange={(e) => onUpdateSettings({ brbBackgroundColor: e.target.value })}
+                    className="flex-1 px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-200"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1">
+                  Accent Highlight Color
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={settings.brbAccentColor || '#3EA6FF'}
+                    onChange={(e) => onUpdateSettings({ brbAccentColor: e.target.value })}
+                    className="w-8 h-8 rounded border border-zinc-700 bg-transparent cursor-pointer"
+                  />
+                  <input
+                    type="text"
+                    value={settings.brbAccentColor || '#3EA6FF'}
+                    onChange={(e) => onUpdateSettings({ brbAccentColor: e.target.value })}
+                    className="flex-1 px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-200"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <label className="flex items-center justify-between p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-200 cursor-pointer">
+              <span className="flex items-center gap-2">
+                <Layers className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                <span>Burn live chat &amp; banner overlays on top of BRB stream</span>
+              </span>
               <input
-                type="text"
-                value={settings.brbCustomVideoPath || ''}
-                onChange={(e) =>
-                  onUpdateSettings({ brbCustomVideoPath: e.target.value.trim() || null })
-                }
-                placeholder="Leave blank to use built-in SMPTE HD Studio Bars"
-                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-xs text-zinc-100 placeholder:text-zinc-500"
+                type="checkbox"
+                checked={settings.brbIncludeLiveOverlays ?? true}
+                onChange={(e) => onUpdateSettings({ brbIncludeLiveOverlays: e.target.checked })}
+                className="accent-amber-500 w-3.5 h-3.5"
               />
+            </label>
+
+            {/* Live Simulated BRB Preview Box */}
+            <div className="mt-2 p-3 rounded-lg bg-zinc-950 border border-zinc-800 space-y-1.5">
+              <div className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider flex items-center justify-between">
+                <span>Intermission Preview (Simulated)</span>
+                <span className="text-amber-400 font-mono">Loop Active</span>
+              </div>
+              <div
+                style={{
+                  backgroundColor: settings.brbBackgroundColor || '#0f172a',
+                  borderColor: settings.brbAccentColor || '#3EA6FF',
+                }}
+                className="relative rounded-md p-4 text-center border overflow-hidden min-h-[90px] flex flex-col items-center justify-center"
+              >
+                <div
+                  style={{ backgroundColor: settings.brbAccentColor || '#3EA6FF' }}
+                  className="absolute top-0 left-0 right-0 h-1"
+                />
+                <div
+                  style={{ backgroundColor: settings.brbAccentColor || '#3EA6FF' }}
+                  className="absolute bottom-0 left-0 right-0 h-1"
+                />
+                <div className="text-sm font-extrabold tracking-wider text-white drop-shadow">
+                  {settings.brbSlateTitle || 'BE RIGHT BACK'}
+                </div>
+                <div
+                  style={{ color: settings.brbAccentColor || '#3EA6FF' }}
+                  className="text-xs font-semibold mt-0.5 tracking-wide"
+                >
+                  {settings.brbSlateSubtitle || 'STREAM INTERMISSION • STAND BY'}
+                </div>
+                {(settings.brbSlateSourceType === 'video' || settings.brbSlateSourceType === 'image') && (
+                  <div className="mt-1 text-[10px] text-zinc-400 font-mono">
+                    Source: {settings.brbSlateSourceType === 'video' ? (settings.brbCustomVideoPath || 'Built-in loop') : (settings.brbCustomImagePath || 'Built-in card')}
+                  </div>
+                )}
+              </div>
             </div>
           </section>
 

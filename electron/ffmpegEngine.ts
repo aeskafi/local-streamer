@@ -22,6 +22,7 @@ import {
   TelemetrySnapshot,
 } from './types';
 import {
+  BrbResolvedSource,
   buildBrbSlateFfmpegCommand,
   buildFfmpegMultiStreamCommand,
   buildSceneLayoutVideoFilter,
@@ -31,6 +32,9 @@ import {
   parseAvailableEncodersOutput,
   parseProgressBlock,
   parseStderrLine,
+  resolveBrbSource,
+  syncSceneLayoutTextFiles,
+  writeBrbTextFiles,
 } from './telemetryParser';
 
 export interface ResolvedBinary {
@@ -75,6 +79,13 @@ export class FfmpegEngine extends EventEmitter {
   private networkReconnectCount = 0;
   private resumeOffsetSec = 0;
   private reconnectTimer: NodeJS.Timeout | null = null;
+  private brbResumeOffsetSec = 0;
+  private brbResumeIndex = 0;
+  private brbSlateRetried = false;
+  private activeBrbSourceType: BrbResolvedSource = 'slate';
+  private activeLayoutSignature = 'none';
+  private layoutSwapTimer: NodeJS.Timeout | null = null;
+  private swapChain: Promise<void> = Promise.resolve();
 
   private resolvedFfmpeg: ResolvedBinary | null = null;
   private resolvedFfprobe: ResolvedBinary | null = null;
@@ -531,6 +542,13 @@ export class FfmpegEngine extends EventEmitter {
     this.hasRetriedSoftwareFallback = false;
     this.networkReconnectCount = 0;
     this.resumeOffsetSec = 0;
+    this.brbResumeOffsetSec = 0;
+    this.brbResumeIndex = 0;
+    this.brbSlateRetried = false;
+    if (this.layoutSwapTimer) {
+      clearTimeout(this.layoutSwapTimer);
+      this.layoutSwapTimer = null;
+    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -568,65 +586,196 @@ export class FfmpegEngine extends EventEmitter {
     return { ok: true, command: displayCommand };
   }
 
+  /**
+   * Computes the current absolute playback position (seconds) inside the active playlist item,
+   * compensating for Buffer Guard pre-roll, previous resume offsets, and native loop wrap-around.
+   */
+  private computeCurrentPlaybackOffsetSec(): number {
+    const media = this.playlist[this.currentIndex];
+    const segmentSec = Math.max(0, (this.telemetry.outTimeMs || 0) / 1000);
+    const preRollSec = this.activeBufferGuard ? 3 : 0;
+    let pos = this.resumeOffsetSec + Math.max(0, segmentSec - preRollSec);
+    const duration = media?.durationSec || 0;
+    if (duration > 0 && pos >= duration) {
+      pos = this.playlistMode === 'loop' ? pos % duration : duration;
+    }
+    return Math.max(0, Math.floor(pos));
+  }
+
+  /**
+   * Gracefully terminates an FFmpeg child process (q + SIGINT) and resolves once it has fully exited,
+   * escalating to SIGKILL after `timeoutMs`. Waiting for exit prevents "stream already publishing"
+   * rejections from YouTube/Twitch when the next pipeline reconnects with the same stream key.
+   */
+  private terminateProcess(proc: ChildProcess, timeoutMs = 4000): Promise<void> {
+    return new Promise((resolve) => {
+      if (proc.exitCode !== null || proc.signalCode !== null) {
+        resolve();
+        return;
+      }
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(killTimer);
+        resolve();
+      };
+      const killTimer = setTimeout(() => {
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // Ignore
+        }
+        setTimeout(finish, 300);
+      }, timeoutMs);
+      proc.once('close', finish);
+      try {
+        if (proc.stdin && !proc.stdin.destroyed && proc.stdin.writable) {
+          proc.stdin.write('q\n');
+        }
+      } catch {
+        // Ignore EPIPE
+      }
+      try {
+        proc.kill('SIGINT');
+      } catch {
+        // Ignore
+      }
+    });
+  }
+
+  /**
+   * Hot-swaps the running FFmpeg pipeline: stops the current process, waits for a clean RTMP
+   * unpublish, then runs `spawnNext`. Serialized so rapid clicks / edits never overlap.
+   */
+  private async hotSwapPipeline(reason: string, spawnNext: () => Promise<void> | void): Promise<void> {
+    const run = async () => {
+      if (this.isStoppingGracefully || this.telemetry.state === 'idle') return;
+      this.isSwappingBrb = true;
+      try {
+        const oldProc = this.childProcess;
+        this.childProcess = null;
+        this.stopAudioLevelsTicker();
+        if (oldProc) {
+          await this.terminateProcess(oldProc);
+          // Give the ingest servers a brief moment to release the stream key
+          await new Promise((r) => setTimeout(r, 700));
+        }
+        if (this.isStoppingGracefully) return;
+        this.emitLog('info', `[Pipeline Hot-Swap] ${reason}`);
+        await spawnNext();
+      } catch (err: any) {
+        this.emitLog('error', `[Pipeline Hot-Swap] Failed: ${err?.message || err}`);
+      } finally {
+        this.isSwappingBrb = false;
+      }
+    };
+    this.swapChain = this.swapChain.then(run, run);
+    return this.swapChain;
+  }
+
   public async toggleBrbSlate(active: boolean): Promise<{ ok: boolean; brbActive: boolean }> {
-    if (!this.childProcess && this.telemetry.state === 'idle') {
-      return { ok: false, brbActive: false };
+    const isRunning =
+      this.childProcess !== null ||
+      this.telemetry.state === 'live' ||
+      this.telemetry.state === 'starting';
+    if (!isRunning || this.isStoppingGracefully) {
+      return { ok: false, brbActive: this.brbActive };
     }
 
     if (this.brbActive === active) {
       return { ok: true, brbActive: this.brbActive };
     }
 
-    this.isSwappingBrb = true;
-    this.brbActive = active;
-    this.telemetry.brbActive = active;
-
-    if (this.childProcess) {
-      const oldProc = this.childProcess;
-      this.childProcess = null;
-      try {
-        if (oldProc.stdin && !oldProc.stdin.destroyed) {
-          oldProc.stdin.write('q\n');
-        }
-        oldProc.kill('SIGINT');
-      } catch {
-        // Ignore
-      }
-    }
-
     if (active) {
-      this.emitLog('warn', 'EMERGENCY BRB SLATE ENGAGED: Swapping output to live Intermission Slate...');
-      this.spawnBrbPipeline();
+      // Remember exactly where the main program paused so Resume continues from the same frame
+      this.brbResumeOffsetSec = this.computeCurrentPlaybackOffsetSec();
+      this.brbResumeIndex = this.currentIndex;
+      this.brbActive = true;
+      this.telemetry.brbActive = true;
+      this.emitTelemetry();
+      this.emitLog(
+        'warn',
+        `BRB ENGAGED: Pausing main program at ${formatMsToTimecode(this.brbResumeOffsetSec * 1000)} and looping the BRB intermission feed...`
+      );
+      await this.hotSwapPipeline('Switching output to BRB intermission loop.', () =>
+        this.spawnBrbPipeline()
+      );
     } else {
-      const media = this.playlist[this.currentIndex] || this.playlist[0];
-      this.emitLog('info', `BRB SLATE DISENGAGED: Resuming playlist media "${media?.name}"...`);
-      if (media) {
-        await this.spawnFilePipeline(media, this.currentIndex);
-      }
+      this.brbActive = false;
+      this.telemetry.brbActive = false;
+      this.emitTelemetry();
+      const media = this.playlist[this.brbResumeIndex] || this.playlist[0];
+      await this.hotSwapPipeline(
+        `BRB released: resuming "${media?.name || 'program'}" from ${formatMsToTimecode(this.brbResumeOffsetSec * 1000)}.`,
+        async () => {
+          if (!media) return;
+          this.currentIndex = this.playlist[this.brbResumeIndex] ? this.brbResumeIndex : 0;
+          this.resumeOffsetSec = this.brbResumeOffsetSec;
+          await this.spawnFilePipeline(media, this.currentIndex);
+        }
+      );
     }
 
-    this.isSwappingBrb = false;
     return { ok: true, brbActive: this.brbActive };
   }
 
-  private spawnBrbPipeline(): void {
+  private async spawnBrbPipeline(forceSlate = false): Promise<void> {
     const { ffmpeg } = this.resolveBinaries();
-    if (!ffmpeg.path) return;
+    if (!ffmpeg.path || !this.brbActive) return;
 
     const enablePreview = this.settings?.enableLivePreviewThumbnails !== false;
-    const { args, displayCommand } = buildBrbSlateFfmpegCommand(
+    const hasDrawtext = this.supportsDrawtextFilter();
+    const resolvedSource = forceSlate ? null : resolveBrbSource(this.settings);
+
+    let sourceHasAudio = true;
+    if (resolvedSource?.type === 'video' && resolvedSource.filePath) {
+      try {
+        const probe = await this.probeMediaFile(resolvedSource.filePath);
+        sourceHasAudio = Boolean(probe.audioCodec && !/none|unprobed/i.test(probe.audioCodec));
+      } catch {
+        sourceHasAudio = false;
+      }
+    }
+
+    if (this.layoutProfile) {
+      syncSceneLayoutTextFiles(this.layoutProfile);
+    }
+
+    const { args, displayCommand, sourceType, fellBack } = buildBrbSlateFfmpegCommand(
       this.destinations,
       this.settings,
       true,
-      enablePreview
+      enablePreview,
+      {
+        layoutProfile: this.layoutProfile,
+        supportsDrawtext: hasDrawtext,
+        sourceHasAudio,
+        forceSlate,
+      }
     );
 
-    this.telemetry.currentFileName = `BRB SLATE: ${this.settings?.brbSlateTitle || 'BE RIGHT BACK'}`;
-    this.telemetry.sourceWidth = 1280;
-    this.telemetry.sourceHeight = 720;
-    this.telemetry.activeCommand = displayCommand;
-    this.telemetry.brbActive = true;
+    if (fellBack) {
+      this.emitLog(
+        'warn',
+        'BRB media file not found on disk. Falling back to the built-in branded BRB text slate.'
+      );
+    }
+
+    this.activeBrbSourceType = sourceType;
+    const isVertical = this.layoutProfile?.aspectRatio === '9:16';
+    this.telemetry = {
+      ...this.telemetry,
+      currentFileName: `BRB (${sourceType.toUpperCase()}): ${this.settings?.brbSlateTitle || 'BE RIGHT BACK'}`,
+      sourceWidth: isVertical ? 1080 : 1920,
+      sourceHeight: isVertical ? 1920 : 1080,
+      activeCommand: displayCommand,
+      brbActive: true,
+      outTimeMs: 0,
+      outTimeFormatted: '00:00:00.00',
+    };
     this.emitTelemetry();
+    this.emitLog('cmd', `Executing BRB pipeline: ${displayCommand}`);
 
     const proc = spawn(ffmpeg.path, args, {
       stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
@@ -636,6 +785,88 @@ export class FfmpegEngine extends EventEmitter {
     this.childProcess = proc;
     this.attachProcessListeners(proc, null);
     this.startAudioLevelsTicker();
+  }
+
+  /**
+   * Applies BRB-related settings while live (title/subtitle text updates instantly via reload=1).
+   */
+  public updateLiveSettings(patch: Partial<GlobalEngineSettings>): void {
+    if (!this.settings) return;
+    const brbKeys = Object.keys(patch).filter((k) => k.startsWith('brb')) as Array<
+      keyof GlobalEngineSettings
+    >;
+    if (brbKeys.length === 0) return;
+    const next = { ...this.settings } as GlobalEngineSettings;
+    for (const key of brbKeys) {
+      (next as any)[key] = (patch as any)[key];
+    }
+    this.settings = next;
+    writeBrbTextFiles(this.settings);
+  }
+
+  /**
+   * Applies Layout Designer edits to the live broadcast in real-time:
+   * - Text-only edits (banner text, live chat) are hot-reloaded instantly through `drawtext reload=1`.
+   * - Structural edits (move/resize/add/remove/hide elements, aspect ratio, burn toggle) are debounced
+   *   and applied with a fast pipeline hot-swap that resumes the program from the same position.
+   */
+  public updateLiveSceneLayout(profile: SceneLayoutProfile): { ok: boolean; hotReloaded: boolean } {
+    this.layoutProfile = profile;
+    syncSceneLayoutTextFiles(profile);
+
+    const isLive =
+      this.childProcess !== null &&
+      (this.telemetry.state === 'live' || this.telemetry.state === 'starting');
+    if (!isLive) {
+      return { ok: true, hotReloaded: false };
+    }
+
+    const nextSignature = this.computeLayoutSignature();
+    if (nextSignature === this.activeLayoutSignature) {
+      return { ok: true, hotReloaded: true };
+    }
+
+    if (this.layoutSwapTimer) clearTimeout(this.layoutSwapTimer);
+    this.layoutSwapTimer = setTimeout(() => {
+      this.layoutSwapTimer = null;
+      if (this.computeLayoutSignature() === this.activeLayoutSignature) return;
+      if (this.brbActive) {
+        void this.hotSwapPipeline('Applying updated scene layout to the BRB feed.', () =>
+          this.spawnBrbPipeline()
+        );
+        return;
+      }
+      const media = this.playlist[this.currentIndex];
+      if (!media) return;
+      const offset = this.computeCurrentPlaybackOffsetSec();
+      void this.hotSwapPipeline(
+        `Applying updated scene layout "${profile.name}" live (resuming at ${formatMsToTimecode(offset * 1000)}).`,
+        async () => {
+          this.resumeOffsetSec = offset;
+          await this.spawnFilePipeline(media, this.currentIndex);
+        }
+      );
+    }, 1500);
+
+    return { ok: true, hotReloaded: false };
+  }
+
+  private computeLayoutSignature(): string {
+    const hasDrawtext = this.supportsDrawtextFilter();
+    if (this.brbActive) {
+      const overlays =
+        this.settings?.brbIncludeLiveOverlays && this.layoutProfile
+          ? buildSceneLayoutVideoFilter(this.layoutProfile, undefined, {
+              includeTextOverlays: hasDrawtext,
+            })
+          : '';
+      return `brb|${this.layoutProfile?.aspectRatio || '16:9'}|${overlays || 'none'}`;
+    }
+    return (
+      buildSceneLayoutVideoFilter(this.layoutProfile, undefined, {
+        includeTextOverlays: hasDrawtext,
+      }) || 'none'
+    );
   }
 
   private async spawnFilePipeline(media: MediaItem, index: number): Promise<void> {
@@ -655,14 +886,18 @@ export class FfmpegEngine extends EventEmitter {
     }
 
     ensureLiveChatOverlayFileExists();
+    syncSceneLayoutTextFiles(this.layoutProfile);
     const hasDrawtext = this.supportsDrawtextFilter();
     const activeLayoutFilter = buildSceneLayoutVideoFilter(this.layoutProfile, undefined, {
       includeTextOverlays: hasDrawtext,
     });
+    this.activeLayoutSignature = activeLayoutFilter || 'none';
     const useNativeLoop = this.playlistMode === 'loop' && this.playlist.length === 1;
     const isLongH264Video =
       (media.durationSec || 0) > 120 && (!media.videoCodec || /264|avc/i.test(media.videoCodec));
-    const useBufferGuard = this.bufferGuard && !useNativeLoop && !isLongH264Video;
+    // Skip Buffer Guard pre-roll padding when resuming mid-file (BRB resume, live layout swap, reconnect)
+    const useBufferGuard =
+      this.bufferGuard && !useNativeLoop && !isLongH264Video && this.resumeOffsetSec === 0;
     this.activeBufferGuard = useBufferGuard;
     const paddingSec = useBufferGuard ? 6 : 0;
     const enablePreview = this.settings?.enableLivePreviewThumbnails !== false;

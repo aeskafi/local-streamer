@@ -27,10 +27,13 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
   savePersistedState: (partial: Partial<PersistedAppState>) => ipcRenderer.invoke('state:save', partial),
   selectVideoFiles: () => ipcRenderer.invoke('dialog:selectVideos'),
   selectImageFile: () => ipcRenderer.invoke('dialog:selectImage'),
+  selectBrbMediaFile: (type: 'video' | 'image') => ipcRenderer.invoke('dialog:selectBrbMedia', type),
   probeFiles: (filePaths: string[]) => ipcRenderer.invoke('media:probe', filePaths),
   startBroadcast: (payload: StartBroadcastPayload) => ipcRenderer.invoke('stream:start', payload),
   stopBroadcast: (force?: boolean) => ipcRenderer.invoke('stream:stop', Boolean(force)),
   toggleBrbSlate: (active: boolean) => ipcRenderer.invoke('stream:toggleBrb', Boolean(active)),
+  updateLiveSceneLayout: (layoutProfile: SceneLayoutProfile) =>
+    ipcRenderer.invoke('stream:updateLayout', layoutProfile),
   getCommandPreview: (payload: {
     filePath: string;
     destinations: StreamDestination[];

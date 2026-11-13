@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import {
@@ -16,6 +17,9 @@ import {
   PREVIEW_PIPE_VF,
   resolvePlatformBitratePolicy,
   resolveVideoEncoder,
+  syncSceneLayoutTextFiles,
+  writeBannerOverlayFile,
+  writeBrbTextFiles,
 } from '../../electron/telemetryParser';
 import { FfmpegEngine } from '../../electron/ffmpegEngine';
 import {
@@ -175,7 +179,9 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
     expect(displayCommand).toContain('-b:v 6000k');
 
     const brb = buildBrbSlateFfmpegCommand(destinations, DEFAULT_SETTINGS, true);
-    expect(brb.displayCommand).toContain('smptehdbars=size=1280x720:rate=30');
+    expect(brb.displayCommand).toContain('color=c=0x0f172a');
+    expect(brb.displayCommand).toContain('localstreamer-brb-title.txt');
+    expect(brb.displayCommand).toContain('reload=1');
   });
 
   it('encrypts and decrypts OAuth 2.0 token payloads and searches Twitch categories', async () => {
@@ -842,7 +848,7 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
     const vfHorizontal = buildSceneLayoutVideoFilter(horizontalBurnProfile);
     expect(vfHorizontal).toContain('drawtext=textfile=');
     expect(vfHorizontal).toContain('reload=1');
-    expect(vfHorizontal).toContain('LIVE MULTI-STREAM');
+    expect(vfHorizontal).toContain('localstreamer-banner-el-banner-16x9.txt');
 
     // Verify Buffer Guard + Scene Layout Filter chains both the custom layout and tpad pre/post-roll
     const ytDest: StreamDestination = {
@@ -958,5 +964,107 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
     expect(slot2).not.toBe(slot0);
     expect(slot3).toBe(slot0); // Reuses pre-allocated ring slot without new allocation
     expect(ringPool.getPoolSizeMb()).toBeGreaterThan(0);
+  });
+
+  it('builds and validates all 4 BRB Intermission modes (slate, video loop, image, layout) with audio bed fallback', () => {
+    const destinations: StreamDestination[] = [
+      {
+        id: 'dest-yt',
+        platform: 'youtube',
+        name: 'YouTube',
+        rtmpUrl: 'rtmp://a.rtmp.youtube.com/live2',
+        streamKey: 'secret-yt-key',
+        enabled: true,
+        status: 'idle',
+      },
+    ];
+
+    // 1. Slate Mode (color canvas with custom background, accent, and drawtext files)
+    const slateSettings = {
+      ...DEFAULT_SETTINGS,
+      brbSlateSourceType: 'slate' as const,
+      brbSlateTitle: 'STAND BY - STREAM STARTING SOON',
+      brbSlateSubtitle: 'GRAB A SNACK & WATER',
+      brbBackgroundColor: '#1e1b4b',
+      brbAccentColor: '#818cf8',
+    };
+    const slateCmd = buildBrbSlateFfmpegCommand(destinations, slateSettings, true);
+    expect(slateCmd.displayCommand).toContain('color=c=0x1e1b4b');
+    expect(slateCmd.displayCommand).toContain('localstreamer-brb-title.txt');
+    expect(slateCmd.displayCommand).toContain('localstreamer-brb-subtitle.txt');
+    expect(slateCmd.displayCommand).toContain('anullsrc=channel_layout=stereo:sample_rate=48000');
+    expect(slateCmd.args).toContain('-re');
+
+    // Verify title/subtitle files written to disk
+    const { titleFile, subtitleFile } = writeBrbTextFiles(slateSettings);
+    expect(fs.readFileSync(titleFile, 'utf8')).toContain('STAND BY - STREAM STARTING SOON');
+    expect(fs.readFileSync(subtitleFile, 'utf8')).toContain('GRAB A SNACK & WATER');
+
+    // 2. Video Loop Mode (-stream_loop -1 with silent stereo audio fallback bed)
+    const testVideoFile = path.join(path.resolve('.'), 'test-intermission-dummy.mp4');
+    fs.writeFileSync(testVideoFile, 'dummy-video');
+
+    try {
+      const videoSettings = {
+        ...DEFAULT_SETTINGS,
+        brbSlateSourceType: 'video' as const,
+        brbCustomVideoPath: testVideoFile,
+      };
+      const videoCmd = buildBrbSlateFfmpegCommand(destinations, videoSettings, false);
+      expect(videoCmd.displayCommand).toContain('-stream_loop -1');
+      expect(videoCmd.displayCommand).toContain(testVideoFile);
+      expect(videoCmd.displayCommand).toContain('anullsrc');
+      expect(videoCmd.displayCommand).toContain('-map 0:a:0?');
+
+      // 3. Image Mode (-loop 1 with padding to target dimensions)
+      const testImageFile = path.join(path.resolve('.'), 'test-intermission-art.png');
+      fs.writeFileSync(testImageFile, 'dummy-image');
+      try {
+        const imageSettings = {
+          ...DEFAULT_SETTINGS,
+          brbSlateSourceType: 'image' as const,
+          brbCustomImagePath: testImageFile,
+          brbBackgroundColor: '#0f172a',
+        };
+        const imageCmd = buildBrbSlateFfmpegCommand(destinations, imageSettings, false);
+        expect(imageCmd.displayCommand).toContain('-loop 1');
+        expect(imageCmd.displayCommand).toContain(testImageFile);
+        expect(imageCmd.displayCommand).toContain('pad=1920:1080:(ow-iw)/2:(oh-ih)/2:0x0f172a');
+      } finally {
+        if (fs.existsSync(testImageFile)) fs.unlinkSync(testImageFile);
+      }
+    } finally {
+      if (fs.existsSync(testVideoFile)) fs.unlinkSync(testVideoFile);
+    }
+
+    // 4. Layout Mode (draws active layout overlay stages + chat on top of BRB)
+    const horizontalProfile = DEFAULT_LAYOUT_PROFILES.find((p) => p.aspectRatio === '16:9')!;
+    const layoutSettings = {
+      ...DEFAULT_SETTINGS,
+      brbSlateSourceType: 'layout' as const,
+      brbIncludeLiveOverlays: true,
+    };
+    const layoutCmd = buildBrbSlateFfmpegCommand(destinations, layoutSettings, true, false, {
+      layoutProfile: horizontalProfile,
+    });
+    expect(layoutCmd.displayCommand).toContain('localstreamer-brb-title.txt');
+    expect(layoutCmd.displayCommand).toContain('localstreamer-live-chat-overlay.txt');
+  });
+
+  it('atomically synchronizes banner and chat text files on disk for live drawtext reload=1 updates', () => {
+    const profile = DEFAULT_LAYOUT_PROFILES.find((p) => p.aspectRatio === '16:9')!;
+    const bannerEl = profile.elements.find((el) => el.type === 'banner')!;
+
+    // Test writeBannerOverlayFile (ASCII sanitized for safe FFmpeg drawtext font rendering)
+    const bannerFile = writeBannerOverlayFile({
+      ...bannerEl,
+      textContent: 'BREAKING NEWS: SPECIAL GUEST JOINED',
+    });
+    expect(fs.existsSync(bannerFile)).toBe(true);
+    expect(fs.readFileSync(bannerFile, 'utf8').trim()).toBe('BREAKING NEWS: SPECIAL GUEST JOINED');
+
+    // Test syncSceneLayoutTextFiles
+    syncSceneLayoutTextFiles(profile);
+    expect(fs.existsSync(bannerFile)).toBe(true);
   });
 });

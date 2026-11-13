@@ -388,7 +388,20 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('state:save', (_event, partial: Partial<PersistedAppState>) => {
-    return stateStore.updateState(partial);
+    const updated = stateStore.updateState(partial);
+    if (partial.settings) {
+      ffmpegEngine.updateLiveSettings(partial.settings);
+    }
+    if (partial.layoutProfiles || partial.activeLayoutProfileId) {
+      const activeId = partial.activeLayoutProfileId || updated.activeLayoutProfileId;
+      const activeProfile =
+        (partial.layoutProfiles || updated.layoutProfiles)?.find((p) => p.id === activeId) ||
+        (partial.layoutProfiles || updated.layoutProfiles)?.[0];
+      if (activeProfile) {
+        ffmpegEngine.updateLiveSceneLayout(activeProfile);
+      }
+    }
+    return updated;
   });
 
   ipcMain.handle('dialog:selectVideos', async () => {
@@ -397,6 +410,45 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('dialog:selectImage', async () => {
     return pickThumbnailImage();
+  });
+
+  ipcMain.handle('dialog:selectBrbMedia', async (_event, type: 'video' | 'image') => {
+    try {
+      const dialogOpts: Electron.OpenDialogOptions =
+        type === 'video'
+          ? {
+              title: 'Select BRB Intermission Video Loop (.mp4 / .mkv / .mov)',
+              properties: ['openFile'],
+              filters: [
+                {
+                  name: 'Video files (*.mp4, *.mkv, *.mov, *.webm)',
+                  extensions: ['mp4', 'mkv', 'mov', 'webm', 'ts', 'flv'],
+                },
+              ],
+            }
+          : {
+              title: 'Select BRB Intermission Image Card (.png / .jpg)',
+              properties: ['openFile'],
+              filters: [
+                {
+                  name: 'Image files (*.png, *.jpg, *.jpeg, *.webp)',
+                  extensions: ['png', 'jpg', 'jpeg', 'webp'],
+                },
+              ],
+            };
+      const result = mainWindow
+        ? await dialog.showOpenDialog(mainWindow, dialogOpts)
+        : await dialog.showOpenDialog(dialogOpts);
+      if (!result.canceled && result.filePaths[0]) {
+        return {
+          path: result.filePaths[0],
+          name: path.basename(result.filePaths[0]),
+        };
+      }
+    } catch {
+      // Ignore
+    }
+    return null;
   });
 
   ipcMain.handle('media:probe', async (_event, filePaths: string[]) => {
@@ -535,6 +587,10 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('stream:toggleBrb', async (_event, active: boolean) => {
     return ffmpegEngine.toggleBrbSlate(Boolean(active));
+  });
+
+  ipcMain.handle('stream:updateLayout', async (_event, layoutProfile: SceneLayoutProfile) => {
+    return ffmpegEngine.updateLiveSceneLayout(layoutProfile);
   });
 
   ipcMain.handle(

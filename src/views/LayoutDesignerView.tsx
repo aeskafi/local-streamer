@@ -41,6 +41,7 @@ interface LayoutDesignerViewProps {
   previewFrame: PreviewFramePayload | null;
   chatMessages: UnifiedChatMessage[];
   chatStatus: ChatAggregatorStatus;
+  burnOverlaysIntoStream?: boolean;
   onSelectLayoutProfile: (id: string) => void;
   onUpdateLayoutProfile: (profile: SceneLayoutProfile) => void;
   onAssignDestinationLayout: (destId: string, layoutProfileId: string) => void;
@@ -75,6 +76,7 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
   previewFrame,
   chatMessages,
   chatStatus,
+  burnOverlaysIntoStream = false,
   onSelectLayoutProfile,
   onUpdateLayoutProfile,
   onAssignDestinationLayout,
@@ -269,6 +271,16 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
             <h1 className="yt-title-page">
               Dynamic Scene &amp; Layout Designer + Live Multi-Chat Compositor
             </h1>
+            {burnOverlaysIntoStream ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-medium text-emerald-400">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Live Stream Auto-Sync Active
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[11px] font-medium text-zinc-400" title="Enable 'Burn Overlays Into Broadcast Stream' in Settings to push layout changes live">
+                Preview Only (Burn-in Off)
+              </span>
+            )}
           </div>
           <p className="yt-text-secondary mt-1">
             Visually position, scale, and snap Video layers, Unified Chat Overlays (Twitch IRC,

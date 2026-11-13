@@ -1498,8 +1498,21 @@ export function useStreamerTelemetry() {
     (profileId: string) => {
       setActiveLayoutProfileId(profileId);
       persistState({ activeLayoutProfileId: profileId });
+      const target = layoutProfiles.find((p) => p.id === profileId);
+      if (target) {
+        const api = window.streamerAPI;
+        if (api?.updateLiveSceneLayout) {
+          api.updateLiveSceneLayout(target);
+        } else {
+          fetch('/api/stream/layout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(target),
+          }).catch(() => {});
+        }
+      }
     },
-    [persistState]
+    [layoutProfiles, persistState]
   );
 
   const updateLayoutProfile = useCallback(
@@ -1509,8 +1522,47 @@ export function useStreamerTelemetry() {
         persistState({ layoutProfiles: next });
         return next;
       });
+      if (updated.id === activeLayoutProfileId) {
+        const api = window.streamerAPI;
+        if (api?.updateLiveSceneLayout) {
+          api.updateLiveSceneLayout(updated);
+        } else {
+          fetch('/api/stream/layout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updated),
+          }).catch(() => {});
+        }
+      }
     },
-    [persistState]
+    [activeLayoutProfileId, persistState]
+  );
+
+  const selectBrbMediaFile = useCallback(
+    async (type: 'video' | 'image') => {
+      const api = window.streamerAPI;
+      if (api?.selectBrbMediaFile) {
+        const res = await api.selectBrbMediaFile(type);
+        if (res?.path) {
+          if (type === 'video') {
+            updateSettings({
+              brbSlateSourceType: 'video',
+              brbCustomVideoPath: res.path,
+            });
+            pushToast('BRB Video Selected', `Set loop video: ${res.name}`, 'success');
+          } else {
+            updateSettings({
+              brbSlateSourceType: 'image',
+              brbCustomImagePath: res.path,
+            });
+            pushToast('BRB Image Selected', `Set card image: ${res.name}`, 'success');
+          }
+          return res;
+        }
+      }
+      return null;
+    },
+    [updateSettings, pushToast]
   );
 
   const assignDestinationLayout = useCallback(
@@ -1774,6 +1826,7 @@ export function useStreamerTelemetry() {
     startBroadcast,
     stopBroadcast,
     toggleBrbSlate,
+    selectBrbMediaFile,
     clearLogs,
     postStreamCountdown,
     cancelPostStreamPowerAction,

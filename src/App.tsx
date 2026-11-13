@@ -94,6 +94,7 @@ export const App: React.FC = () => {
     startChatAggregator,
     stopChatAggregator,
     sendSimulatedChat,
+    selectBrbMediaFile,
   } = useStreamerTelemetry();
 
   const [connectWizard, setConnectWizard] = useState<{
@@ -279,6 +280,10 @@ export const App: React.FC = () => {
               previewFrame={previewFrame}
               chatMessages={chatMessages}
               chatStatus={chatStatus}
+              burnOverlaysIntoStream={
+                (layoutProfiles.find((p) => p.id === activeLayoutProfileId) || layoutProfiles[0])
+                  ?.burnOverlaysIntoStream ?? true
+              }
               onSelectLayoutProfile={selectLayoutProfile}
               onUpdateLayoutProfile={updateLayoutProfile}
               onAssignDestinationLayout={assignDestinationLayout}
@@ -335,6 +340,7 @@ export const App: React.FC = () => {
               health={systemHealth}
               commandPreview={commandPreview}
               onUpdateSettings={updateSettings}
+              onSelectBrbMedia={selectBrbMediaFile}
               onExportConfig={exportConfigBundle}
               onImportConfig={importConfigBundle}
               onRequestExitApp={() => setExitModalOpen(true)}

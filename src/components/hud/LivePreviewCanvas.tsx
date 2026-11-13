@@ -98,10 +98,10 @@ export const LivePreviewCanvas: React.FC<LivePreviewCanvasProps> = ({
             pipe:3 MJPEG Confidence Monitor • Zero-Reencode Tee
           </div>
         </div>
-      ) : brbActive ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-black/55 backdrop-blur-[1px]">
+      ) : brbActive && !activeFrameUrl ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-black/75 backdrop-blur-[1px]">
           <span className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[10px] font-bold uppercase mb-1.5">
-            INTERMISSION SLATE ON AIR
+            BRB INTERMISSION ON AIR
           </span>
           <div className="text-sm font-bold text-amber-300 tracking-wider">{brbSlateTitle}</div>
           <div className="text-[10px] text-slate-300 mt-0.5">{brbSlateSubtitle}</div>
@@ -115,6 +115,15 @@ export const LivePreviewCanvas: React.FC<LivePreviewCanvasProps> = ({
           <div className="text-[10px] text-slate-500 mt-0.5">Awaiting first MJPEG pipe:3 keyframe</div>
         </div>
       ) : null}
+
+      {/* Floating BRB On-Air Badge when live frame is rendering */}
+      {isLive && brbActive && (
+        <div className="absolute bottom-2 left-2 flex items-center gap-1.5 pointer-events-none">
+          <span className="px-2 py-0.5 rounded bg-amber-500/90 text-slate-950 text-[10px] font-bold uppercase shadow tracking-wider">
+            BRB INTERMISSION LOOP ON AIR
+          </span>
+        </div>
+      )}
 
       {/* Top-Left: Red Pulsing Confidence Monitor Badge */}
       <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-none">

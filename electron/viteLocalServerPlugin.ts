@@ -248,7 +248,20 @@ export function localStreamerServerPlugin(): Plugin {
 
           if (url === '/api/state' && req.method === 'POST') {
             const partial = await readJsonBody(req);
-            return sendJson(200, stateStore.updateState(partial));
+            const updated = stateStore.updateState(partial);
+            if (partial.settings) {
+              ffmpegEngine.updateLiveSettings(partial.settings);
+            }
+            if (partial.layoutProfiles || partial.activeLayoutProfileId) {
+              const activeId = partial.activeLayoutProfileId || updated.activeLayoutProfileId;
+              const activeProfile =
+                (partial.layoutProfiles || updated.layoutProfiles)?.find((p) => p.id === activeId) ||
+                (partial.layoutProfiles || updated.layoutProfiles)?.[0];
+              if (activeProfile) {
+                ffmpegEngine.updateLiveSceneLayout(activeProfile);
+              }
+            }
+            return sendJson(200, updated);
           }
 
           if (url === '/api/media/probe' && req.method === 'POST') {
@@ -391,6 +404,11 @@ export function localStreamerServerPlugin(): Plugin {
           if (url === '/api/stream/brb' && req.method === 'POST') {
             const { active } = await readJsonBody(req);
             return sendJson(200, await ffmpegEngine.toggleBrbSlate(Boolean(active)));
+          }
+
+          if (url === '/api/stream/layout' && req.method === 'POST') {
+            const layoutProfile = (await readJsonBody(req)) as SceneLayoutProfile;
+            return sendJson(200, ffmpegEngine.updateLiveSceneLayout(layoutProfile));
           }
 
           if (url === '/api/stream/preview' && req.method === 'POST') {

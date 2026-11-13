@@ -1,5 +1,7 @@
 import fs from 'fs';
-import { GlobalEngineSettings, SceneLayoutProfile, StreamDestination } from './types';
+import os from 'os';
+import path from 'path';
+import { GlobalEngineSettings, SceneElement, SceneLayoutProfile, StreamDestination } from './types';
 import { LIVE_CHAT_OVERLAY_FILE } from './chatAggregator';
 
 export interface ParsedProgressMetrics {
@@ -372,9 +374,39 @@ function normalizeFfmpegColor(raw?: string, fallback = '0x0f172a'): string {
 }
 
 /**
- * Ensures the live chat overlay text file exists on disk so `drawtext=textfile=...:reload=1`
- * never fails if `/tmp` was cleaned up.
+ * Atomically writes the text content for a Banner scene element to `/tmp/localstreamer-banner-<id>.txt`
+ * so `drawtext=textfile=...:reload=1` updates on the live stream in real-time without restarting FFmpeg.
  */
+export function writeBannerOverlayFile(element: SceneElement): string {
+  const safeId = (element.id || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filePath = path.join(os.tmpdir(), `localstreamer-banner-${safeId}.txt`);
+  try {
+    const cleanText =
+      (element.textContent || '')
+        .replace(/[^\x20-\x7E]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim() || 'LIVE STREAM';
+    const tmpPath = `${filePath}.tmp`;
+    fs.writeFileSync(tmpPath, `${cleanText}\n`, 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch {
+    // Non-fatal in read-only environments
+  }
+  return filePath;
+}
+
+/**
+ * Syncs all banner text files on disk for a SceneLayoutProfile.
+ */
+export function syncSceneLayoutTextFiles(profile?: SceneLayoutProfile): void {
+  ensureLiveChatOverlayFileExists(LIVE_CHAT_OVERLAY_FILE);
+  if (!profile || !Array.isArray(profile.elements)) return;
+  for (const el of profile.elements) {
+    if (el.type === 'banner') {
+      writeBannerOverlayFile(el);
+    }
+  }
+}
 export function ensureLiveChatOverlayFileExists(filePath = LIVE_CHAT_OVERLAY_FILE): void {
   try {
     if (!fs.existsSync(filePath)) {
@@ -474,57 +506,80 @@ export function buildSceneLayoutVideoFilter(
 
   // Burn live-reloading Chat Overlay and Banner elements into the outgoing video stream when enabled
   if (shouldBurnElements && elements.length > 0) {
-    const sorted = [...elements]
-      .filter((el) => el.visible && (el.type === 'chat-overlay' || el.type === 'banner'))
-      .sort((a, b) => a.zIndex - b.zIndex);
-
-    for (const el of sorted) {
-      const boxX = Math.max(0, Math.round((el.x / 100) * w));
-      const boxY = Math.max(0, Math.round((el.y / 100) * h));
-      const boxW = Math.max(64, Math.round((el.width / 100) * w));
-      const boxH = Math.max(36, Math.round((el.height / 100) * h));
-      const pad = Math.max(10, el.paddingPx ?? 12);
-      const alpha = Math.max(0.25, Math.min(0.95, Number((el.opacity ?? 0.9) * 0.82)));
-      const accentHex = normalizeFfmpegColor(
-        el.accentColor,
-        el.type === 'chat-overlay' ? '0x3EA6FF' : '0xFF0000'
-      );
-
-      if (el.type === 'chat-overlay') {
-        stages.push(
-          `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=0x0a0e17@${alpha.toFixed(2)}:t=fill`,
-          `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=4:color=${accentHex}@0.95:t=fill`
-        );
-        if (includeText && chatOverlayFilePath) {
-          ensureLiveChatOverlayFileExists(chatOverlayFilePath);
-          const safeFile = escapeFfmpegFilterValue(chatOverlayFilePath);
-          const fontSize = isVertical ? 22 : 20;
-          stages.push(
-            `drawtext=textfile='${safeFile}':reload=1:x=${boxX + pad}:y=${boxY + pad}:fontsize=${fontSize}:fontcolor=white:line_spacing=8:shadowcolor=black@0.85:shadowx=1:shadowy=1`
-          );
-        }
-      } else if (el.type === 'banner') {
-        stages.push(
-          `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=0x0a0e17@${alpha.toFixed(2)}:t=fill`,
-          `drawbox=x=${boxX}:y=${boxY}:w=6:h=${boxH}:color=${accentHex}@0.98:t=fill`
-        );
-        if (includeText && el.textContent?.trim()) {
-          const cleanBanner = escapeFfmpegFilterValue(
-            el.textContent.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim() ||
-              'LIVE STREAM'
-          );
-          const fontSize = isVertical ? 24 : 22;
-          stages.push(
-            `drawtext=text='${cleanBanner}':x=${boxX + pad + 6}:y=${boxY + Math.max(6, Math.round((boxH - fontSize) / 2))}:fontsize=${fontSize}:fontcolor=white:shadowcolor=black@0.85:shadowx=1:shadowy=1`
-          );
-        }
-      }
-    }
+    stages.push(
+      ...buildSceneOverlayStages(profile, w, h, {
+        includeTextOverlays: includeText,
+        chatOverlayFilePath,
+      })
+    );
   }
 
   if (stages.length === 0) return null;
   stages.push('format=yuv420p');
   return stages.join(',');
+}
+
+/**
+ * Builds the `drawbox` / `drawtext` overlay stages (Chat Overlay + Banners) for a scene layout
+ * on a `w`×`h` canvas. Text is read from files with `reload=1` so edits appear live without restarting FFmpeg.
+ */
+export function buildSceneOverlayStages(
+  profile: SceneLayoutProfile | undefined,
+  w: number,
+  h: number,
+  options?: { includeTextOverlays?: boolean; chatOverlayFilePath?: string }
+): string[] {
+  const stages: string[] = [];
+  if (!profile || !Array.isArray(profile.elements)) return stages;
+  const isVertical = h > w;
+  const includeText = options?.includeTextOverlays ?? true;
+  const chatOverlayFilePath = options?.chatOverlayFilePath ?? LIVE_CHAT_OVERLAY_FILE;
+
+  const sorted = [...profile.elements]
+    .filter((el) => el.visible && (el.type === 'chat-overlay' || el.type === 'banner'))
+    .sort((a, b) => a.zIndex - b.zIndex);
+
+  for (const el of sorted) {
+    const boxX = Math.max(0, Math.round((el.x / 100) * w));
+    const boxY = Math.max(0, Math.round((el.y / 100) * h));
+    const boxW = Math.max(64, Math.round((el.width / 100) * w));
+    const boxH = Math.max(36, Math.round((el.height / 100) * h));
+    const pad = Math.max(10, el.paddingPx ?? 12);
+    const alpha = Math.max(0.25, Math.min(0.95, Number((el.opacity ?? 0.9) * 0.82)));
+    const accentHex = normalizeFfmpegColor(
+      el.accentColor,
+      el.type === 'chat-overlay' ? '0x3EA6FF' : '0xFF0000'
+    );
+
+    if (el.type === 'chat-overlay') {
+      stages.push(
+        `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=0x0a0e17@${alpha.toFixed(2)}:t=fill`,
+        `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=4:color=${accentHex}@0.95:t=fill`
+      );
+      if (includeText && chatOverlayFilePath) {
+        ensureLiveChatOverlayFileExists(chatOverlayFilePath);
+        const safeFile = escapeFfmpegFilterValue(chatOverlayFilePath);
+        const fontSize = isVertical ? 22 : 20;
+        stages.push(
+          `drawtext=textfile='${safeFile}':reload=1:x=${boxX + pad}:y=${boxY + pad}:fontsize=${fontSize}:fontcolor=white:line_spacing=8:shadowcolor=black@0.85:shadowx=1:shadowy=1`
+        );
+      }
+    } else if (el.type === 'banner') {
+      stages.push(
+        `drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=0x0a0e17@${alpha.toFixed(2)}:t=fill`,
+        `drawbox=x=${boxX}:y=${boxY}:w=6:h=${boxH}:color=${accentHex}@0.98:t=fill`
+      );
+      if (includeText && el.textContent?.trim()) {
+        const bannerFilePath = writeBannerOverlayFile(el);
+        const safeBannerFile = escapeFfmpegFilterValue(bannerFilePath);
+        const fontSize = isVertical ? 24 : 22;
+        stages.push(
+          `drawtext=textfile='${safeBannerFile}':reload=1:x=${boxX + pad + 6}:y=${boxY + Math.max(6, Math.round((boxH - fontSize) / 2))}:fontsize=${fontSize}:fontcolor=white:shadowcolor=black@0.85:shadowx=1:shadowy=1`
+        );
+      }
+    }
+  }
+  return stages;
 }
 
 /**
@@ -975,63 +1030,233 @@ export function buildFfmpegMultiStreamCommand(
 }
 
 /**
- * Builds the FFmpeg arguments for the Emergency BRB / Intermission Slate pipeline
+ * Writes the BRB title/subtitle text files used by `drawtext=textfile=...:reload=1`
+ * so edits made in Settings while the BRB is on-air appear live without restarting FFmpeg.
+ */
+export function writeBrbTextFiles(settings?: GlobalEngineSettings): {
+  titleFile: string;
+  subtitleFile: string;
+} {
+  const titleFile = path.join(os.tmpdir(), 'localstreamer-brb-title.txt');
+  const subtitleFile = path.join(os.tmpdir(), 'localstreamer-brb-subtitle.txt');
+  const clean = (raw: string | undefined, fallback: string) =>
+    (raw || '')
+      .replace(/[^\x20-\x7E]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() || fallback;
+  try {
+    for (const [file, text] of [
+      [titleFile, clean(settings?.brbSlateTitle, 'BE RIGHT BACK')],
+      [subtitleFile, clean(settings?.brbSlateSubtitle, 'STREAM INTERMISSION - STAND BY')],
+    ] as const) {
+      fs.writeFileSync(`${file}.tmp`, `${text}\n`, 'utf8');
+      fs.renameSync(`${file}.tmp`, file);
+    }
+  } catch {
+    // Non-fatal in read-only environments
+  }
+  return { titleFile, subtitleFile };
+}
+
+export type BrbResolvedSource = 'slate' | 'video' | 'image' | 'layout';
+
+/**
+ * Resolves which BRB source should actually be used, falling back to the built-in text slate
+ * when the configured video/image file is missing on disk.
+ */
+export function resolveBrbSource(settings?: GlobalEngineSettings): {
+  type: BrbResolvedSource;
+  filePath: string | null;
+  fellBack: boolean;
+} {
+  const requested =
+    settings?.brbSlateSourceType ||
+    (settings?.brbCustomVideoPath ? 'video' : settings?.brbCustomImagePath ? 'image' : 'slate');
+  const candidate =
+    requested === 'video'
+      ? settings?.brbCustomVideoPath
+      : requested === 'image'
+        ? settings?.brbCustomImagePath
+        : null;
+
+  if (requested === 'slate' || requested === ('text' as any)) {
+    return { type: 'slate', filePath: null, fellBack: false };
+  }
+  if (requested === 'layout') {
+    return { type: 'layout', filePath: null, fellBack: false };
+  }
+  if ((requested === 'video' || requested === 'image') && candidate && fs.existsSync(candidate)) {
+    return { type: requested, filePath: candidate, fellBack: false };
+  }
+  return { type: 'slate', filePath: null, fellBack: candidate !== null };
+}
+
+/**
+ * Builds the FFmpeg arguments for the professional BRB / Intermission pipeline.
+ *
+ * Sources:
+ * - `slate`: Branded text card (solid background + accent bars + live-editable title/subtitle)
+ * - `video`: User video looped infinitely (`-stream_loop -1`), fit to the canvas
+ * - `image`: User image looped as a still video feed (`-loop 1`)
+ *
+ * Every source is always re-encoded to a consistent canvas (16:9 1920x1080 or 9:16 1080x1920)
+ * with a guaranteed audio track (silent `anullsrc` when the source has none), and can optionally
+ * keep the active Scene Layout's live chat + banners on-screen (`brbIncludeLiveOverlays`).
  */
 export function buildBrbSlateFfmpegCommand(
   destinations: StreamDestination[],
   settings?: GlobalEngineSettings,
   maskKeys = false,
-  enablePreviewPipe = false
-): { args: string[]; displayCommand: string } {
+  enablePreviewPipe = false,
+  options?: {
+    layoutProfile?: SceneLayoutProfile;
+    supportsDrawtext?: boolean;
+    sourceHasAudio?: boolean;
+    forceSlate?: boolean;
+  }
+): { args: string[]; displayCommand: string; sourceType: BrbResolvedSource; fellBack: boolean } {
   const realTeeArg = buildTeeMuxerArgument(destinations, false);
   const displayTeeArg = buildTeeMuxerArgument(destinations, maskKeys);
 
-  if (settings?.brbCustomVideoPath) {
-    return buildFfmpegMultiStreamCommand(settings.brbCustomVideoPath, destinations, {
-      includeProgressPipe: true,
-      maskKeys,
-      streamLoop: true,
-      bufferGuard: false,
-      settings,
-      enablePreviewPipe,
-      enableAudioStats: true,
-    });
+  const resolved = options?.forceSlate
+    ? { type: 'slate' as const, filePath: null, fellBack: false }
+    : resolveBrbSource(settings);
+  const includeText = options?.supportsDrawtext ?? true;
+  const profile = options?.layoutProfile;
+
+  const isVertical = profile?.aspectRatio === '9:16';
+  const w = isVertical ? 1080 : 1920;
+  const h = isVertical ? 1920 : 1080;
+  const fps = 30;
+  const keyintSec = settings?.keyframeIntervalSec || 2;
+  const gop = fps * keyintSec;
+
+  const policy = resolvePlatformBitratePolicy(
+    destinations,
+    settings?.videoBitrateKbps || 6000,
+    0,
+    settings?.enforcePlatformBitrateCap ?? true
+  );
+  // A mostly-static BRB card does not need the full program bitrate
+  const videoBitrate = Math.max(1500, Math.min(policy.effectiveVideoBitrateKbps, 6000));
+  const audioBitrate = settings?.audioBitrateKbps || 160;
+  const sampleRate = policy.audioSampleRateHz || 48000;
+  const x264Preset = settings?.x264Preset || 'veryfast';
+
+  const bgHex = normalizeFfmpegColor(settings?.brbBackgroundColor, '0x0f172a');
+  const accentHex = normalizeFfmpegColor(settings?.brbAccentColor, '0x3EA6FF');
+
+  const inputArgs: string[] = [];
+  let inputDisplay = '';
+  let audioMap = '1:a:0';
+
+  if (resolved.type === 'video' && resolved.filePath) {
+    inputArgs.push('-re', '-stream_loop', '-1', '-i', resolved.filePath);
+    inputDisplay = `-re -stream_loop -1 -i "${resolved.filePath}"`;
+    if (options?.sourceHasAudio !== false) {
+      audioMap = '0:a:0?';
+    }
+  } else if (resolved.type === 'image' && resolved.filePath) {
+    inputArgs.push('-re', '-loop', '1', '-framerate', String(fps), '-i', resolved.filePath);
+    inputDisplay = `-re -loop 1 -framerate ${fps} -i "${resolved.filePath}"`;
+  } else {
+    inputArgs.push('-re', '-f', 'lavfi', '-i', `color=c=${bgHex}:s=${w}x${h}:r=${fps}`);
+    inputDisplay = `-re -f lavfi -i "color=c=${bgHex}:s=${w}x${h}:r=${fps}"`;
   }
+
+  // Input #1: guaranteed silent stereo audio bed (used when the BRB source has no audio track)
+  inputArgs.push(
+    '-f',
+    'lavfi',
+    '-i',
+    `anullsrc=channel_layout=stereo:sample_rate=${sampleRate}`
+  );
+  inputDisplay += ` -f lavfi -i "anullsrc=channel_layout=stereo:sample_rate=${sampleRate}"`;
+
+  const stages: string[] = [];
+  if (resolved.type === 'slate' || resolved.type === 'layout') {
+    const { titleFile, subtitleFile } = writeBrbTextFiles(settings);
+    const barH = Math.round(h * 0.012);
+    stages.push(
+      `drawbox=x=0:y=0:w=${w}:h=${barH}:color=${accentHex}@1:t=fill`,
+      `drawbox=x=0:y=${h - barH}:w=${w}:h=${barH}:color=${accentHex}@1:t=fill`,
+      `drawbox=x=${Math.round(w * 0.2)}:y=${Math.round(h * 0.56)}:w=${Math.round(w * 0.6)}:h=4:color=${accentHex}@0.9:t=fill`
+    );
+    if (includeText) {
+      const titleSize = isVertical ? 88 : 104;
+      const subSize = isVertical ? 34 : 38;
+      stages.push(
+        `drawtext=textfile='${escapeFfmpegFilterValue(titleFile)}':reload=1:fontsize=${titleSize}:fontcolor=white:x=(w-text_w)/2:y=h*0.56-text_h-36:shadowcolor=black@0.7:shadowx=3:shadowy=3`,
+        `drawtext=textfile='${escapeFfmpegFilterValue(subtitleFile)}':reload=1:fontsize=${subSize}:fontcolor=${accentHex}:x=(w-text_w)/2:y=h*0.56+36`
+      );
+    }
+  } else {
+    stages.push(
+      `scale=${w}:${h}:force_original_aspect_ratio=decrease`,
+      `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:${bgHex}`,
+      'setsar=1',
+      `fps=${fps}`
+    );
+  }
+
+  // "Layout" BRB mode or brbIncludeLiveOverlays: keep the active scene's live chat + banners visible over the BRB card
+  const shouldIncludeOverlays =
+    resolved.type === 'layout' ||
+    Boolean(settings?.brbIncludeLiveOverlays && profile && (profile.burnOverlaysIntoStream ?? true));
+
+  if (shouldIncludeOverlays && profile) {
+    stages.push(
+      ...buildSceneOverlayStages(profile, w, h, { includeTextOverlays: includeText })
+    );
+  }
+  stages.push('format=yuv420p');
+
+  const previewScale = isVertical
+    ? 'fps=2,scale=180:320:force_original_aspect_ratio=decrease'
+    : PREVIEW_PIPE_VF;
+  const filterComplex = enablePreviewPipe
+    ? `[0:v]${stages.join(',')},split=2[vout][vprevsrc];[vprevsrc]${previewScale}[vprev]`
+    : `[0:v]${stages.join(',')}[vout]`;
 
   const args: string[] = [
     '-hide_banner',
-    '-re',
-    '-f',
-    'lavfi',
-    '-i',
-    'smptehdbars=size=1280x720:rate=30',
-    '-re',
-    '-f',
-    'lavfi',
-    '-i',
-    'sine=frequency=440:sample_rate=48000',
+    ...inputArgs,
+    '-filter_complex',
+    filterComplex,
+    '-map',
+    '[vout]',
+    '-map',
+    audioMap,
     '-af',
-    `volume=0.02,${ASTATS_METADATA_FILTER}`,
+    `aresample=async=1,${ASTATS_METADATA_FILTER}`,
     '-c:v',
     'libx264',
     '-preset',
-    'ultrafast',
+    x264Preset,
     '-tune',
     'zerolatency',
     '-pix_fmt',
     'yuv420p',
+    '-r',
+    String(fps),
     '-b:v',
-    '2500k',
+    `${videoBitrate}k`,
     '-maxrate',
-    '2500k',
+    `${videoBitrate}k`,
     '-bufsize',
-    '5000k',
+    `${videoBitrate * 2}k`,
     '-g',
-    '60',
+    String(gop),
+    '-keyint_min',
+    String(gop),
     '-c:a',
     'aac',
     '-b:a',
-    '128k',
+    `${audioBitrate}k`,
+    '-ar',
+    String(sampleRate),
+    '-ac',
+    '2',
     '-flags',
     '+global_header',
     '-progress',
@@ -1044,9 +1269,7 @@ export function buildBrbSlateFfmpegCommand(
   if (enablePreviewPipe) {
     args.push(
       '-map',
-      '0:v:0',
-      '-vf',
-      PREVIEW_PIPE_VF,
+      '[vprev]',
       '-q:v',
       '8',
       '-an',
@@ -1058,6 +1281,7 @@ export function buildBrbSlateFfmpegCommand(
     );
   }
 
-  const displayCommand = `ffmpeg -re -f lavfi -i "smptehdbars=size=1280x720:rate=30" -re -f lavfi -i "sine=frequency=440:sample_rate=48000" -af "volume=0.02" -c:v libx264 -preset ultrafast -tune zerolatency -b:v 2500k -g 60 -c:a aac -b:a 128k -flags +global_header -f tee "${displayTeeArg}"`;
-  return { args, displayCommand };
+  const displayCommand = `ffmpeg ${inputDisplay} -filter_complex "${filterComplex}" -map [vout] -map ${audioMap} -c:v libx264 -preset ${x264Preset} -tune zerolatency -b:v ${videoBitrate}k -maxrate ${videoBitrate}k -bufsize ${videoBitrate * 2}k -g ${gop} -c:a aac -b:a ${audioBitrate}k -ar ${sampleRate} -flags +global_header -f tee "${displayTeeArg}"`;
+
+  return { args, displayCommand, sourceType: resolved.type, fellBack: resolved.fellBack };
 }

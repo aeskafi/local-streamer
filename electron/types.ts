@@ -378,6 +378,8 @@ export interface PostStreamCountdownPayload {
   lastFile?: string;
 }
 
+export type BrbSlateSourceType = 'slate' | 'video' | 'image' | 'layout' | 'text';
+
 export interface GlobalEngineSettings {
   hardwareAccel: HardwareAccelMode;
   bitrateProfile?: BitrateProfileId;
@@ -388,9 +390,14 @@ export interface GlobalEngineSettings {
   keyframeIntervalSec: number;
   audioNormalization: AudioNormalizationMode;
   customFfmpegFlags: string;
+  brbSlateSourceType?: BrbSlateSourceType;
   brbSlateTitle: string;
   brbSlateSubtitle: string;
   brbCustomVideoPath: string | null;
+  brbCustomImagePath?: string | null;
+  brbBackgroundColor?: string;
+  brbAccentColor?: string;
+  brbIncludeLiveOverlays?: boolean;
   enableLivePreviewThumbnails: boolean;
   previewIntervalSec: number;
   postStreamAction?: PostStreamPowerAction;
@@ -443,10 +450,12 @@ export interface ElectronBridgeAPI {
   savePersistedState: (partial: Partial<PersistedAppState>) => Promise<PersistedAppState>;
   selectVideoFiles: () => Promise<MediaItem[]>;
   selectImageFile: () => Promise<{ path: string; dataUrl: string } | null>;
+  selectBrbMediaFile?: (type: 'video' | 'image') => Promise<{ path: string; name: string } | null>;
   probeFiles: (filePaths: string[]) => Promise<MediaItem[]>;
   startBroadcast: (payload: StartBroadcastPayload) => Promise<StartBroadcastResponse>;
   stopBroadcast: (force?: boolean) => Promise<{ ok: boolean }>;
   toggleBrbSlate: (active: boolean) => Promise<{ ok: boolean; brbActive: boolean }>;
+  updateLiveSceneLayout?: (layoutProfile: SceneLayoutProfile) => Promise<{ ok: boolean; hotReloaded?: boolean }>;
   getCommandPreview: (payload: {
     filePath: string;
     destinations: StreamDestination[];
