@@ -483,11 +483,20 @@ export class LocalStateStore {
       playlistMode: partial.playlistMode || 'sequential',
       bufferGuard: partial.bufferGuard ?? false,
       destinations: mergedDestinations,
-      schedule: partial.schedule || {
+      schedule: {
         enabled: false,
         targetIsoTime: null,
         remainingSec: null,
         triggered: false,
+        autoStopAfterMinutes: 0,
+        endAction: 'stop-stream',
+        activeSlotId: null,
+        activeSlotTitle: null,
+        activeSlotEndMs: null,
+        activeSlotRemainingSec: null,
+        slots: [],
+        executionLogs: [],
+        ...(partial.schedule || {}),
       },
       metadata: {
         ...DEFAULT_METADATA,

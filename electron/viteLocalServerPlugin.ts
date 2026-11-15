@@ -9,6 +9,11 @@ import { buildFfmpegMultiStreamCommand } from './telemetryParser';
 import { LoopbackOAuthServer } from './auth/oauthServer';
 import { executePreFlightMetadataSync, searchTwitchCategoriesCatalog } from './preFlightSync';
 import {
+  evaluateScheduleTick,
+  normalizeScheduleConfig,
+  resolveScheduledLaunchPayload,
+} from './schedulerEngine';
+import {
   BroadcastMetadata,
   BroadcastSessionRecord,
   LogEntry,
@@ -168,40 +173,55 @@ export function localStreamerServerPlugin(): Plugin {
 
       const timer = setInterval(() => {
         const current = stateStore.getState();
-        const sched = current.schedule;
-        if (!sched.enabled || !sched.targetIsoTime) return;
+        const evalResult = evaluateScheduleTick(current.schedule, Date.now());
 
-        const targetMs = new Date(sched.targetIsoTime).getTime();
-        if (Number.isNaN(targetMs)) return;
+        if (evalResult.autoEndAction) {
+          stateStore.updateState({ schedule: evalResult.updatedSchedule });
+          broadcastSse('schedule', evalResult.updatedSchedule);
+          const snap = ffmpegEngine.getTelemetrySnapshot();
+          if (snap.state === 'live' || snap.state === 'starting') {
+            if (evalResult.autoEndAction === 'stop-stream') {
+              ffmpegEngine.stopBroadcast(false);
+            } else if (evalResult.autoEndAction === 'switch-to-brb') {
+              ffmpegEngine.toggleBrbSlate(true);
+            }
+          }
+        }
 
-        const diffSec = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
-        const updated: ScheduleConfig = { ...sched, remainingSec: diffSec };
-
-        if (diffSec <= 0 && !sched.triggered) {
-          updated.enabled = false;
-          updated.triggered = true;
-          updated.remainingSec = 0;
-          stateStore.updateState({ schedule: updated });
-          broadcastSse('schedule', updated);
+        if (evalResult.triggerSlot || evalResult.triggerQuickTimer) {
+          stateStore.updateState({ schedule: evalResult.updatedSchedule });
+          broadcastSse('schedule', evalResult.updatedSchedule);
 
           const snap = ffmpegEngine.getTelemetrySnapshot();
           if (snap.state === 'idle' || snap.state === 'error') {
             const fresh = stateStore.getState();
-            ffmpegEngine.startBroadcast({
-              playlist: fresh.playlist,
-              playlistMode: fresh.playlistMode,
-              bufferGuard: fresh.bufferGuard,
-              destinations: fresh.destinations,
-              metadata: fresh.metadata,
-              settings: fresh.settings,
-              startIndex: 0,
-            });
+            const { payload, metadataToSync, warmupSec } = resolveScheduledLaunchPayload(
+              fresh,
+              evalResult.triggerSlot
+            );
+            if (metadataToSync) {
+              stateStore.updateState({ metadata: metadataToSync });
+            }
+            const res = ffmpegEngine.startBroadcast(payload);
+            if (res.ok && warmupSec > 0) {
+              setTimeout(() => {
+                ffmpegEngine.toggleBrbSlate(true);
+                setTimeout(() => {
+                  const currentSnap = ffmpegEngine.getTelemetrySnapshot();
+                  if (currentSnap.brbActive) {
+                    ffmpegEngine.toggleBrbSlate(false);
+                  }
+                }, warmupSec * 1000);
+              }, 500);
+            }
           }
           return;
         }
 
-        stateStore.updateState({ schedule: updated });
-        broadcastSse('schedule', updated);
+        if (evalResult.changed) {
+          stateStore.updateState({ schedule: evalResult.updatedSchedule });
+          broadcastSse('schedule', evalResult.updatedSchedule);
+        }
       }, 1000);
       timer.unref();
 
@@ -427,18 +447,7 @@ export function localStreamerServerPlugin(): Plugin {
 
           if (url === '/api/schedule' && req.method === 'POST') {
             const schedule = (await readJsonBody(req)) as ScheduleConfig;
-            let remainingSec: number | null = null;
-            if (schedule.enabled && schedule.targetIsoTime) {
-              remainingSec = Math.max(
-                0,
-                Math.ceil((new Date(schedule.targetIsoTime).getTime() - Date.now()) / 1000)
-              );
-            }
-            const normalized: ScheduleConfig = {
-              ...schedule,
-              remainingSec,
-              triggered: false,
-            };
+            const normalized = normalizeScheduleConfig(schedule, Date.now());
             stateStore.updateState({ schedule: normalized });
             return sendJson(200, normalized);
           }

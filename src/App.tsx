@@ -6,6 +6,7 @@ import { BottomActionBar } from './components/BottomActionBar';
 import { StudioToastContainer } from './components/StudioToast';
 import { ChannelConnectWizardModal } from './components/ChannelConnectWizardModal';
 import { LiveControlRoomView } from './views/LiveControlRoomView';
+import { SchedulerView } from './views/SchedulerView';
 import { LayoutDesignerView } from './views/LayoutDesignerView';
 import { BroadcastHubView } from './views/BroadcastHubView';
 import { IntegrationsView } from './views/IntegrationsView';
@@ -60,6 +61,7 @@ export const App: React.FC = () => {
     addCustomDestination,
     removeDestination,
     configureSchedule,
+    runScheduledSlotNow,
     updateMetadata,
     saveMetadataPreset,
     loadMetadataPreset,
@@ -199,6 +201,10 @@ export const App: React.FC = () => {
           telemetry={telemetry}
           accounts={accounts}
           sessionCount={sessionHistory.length}
+          armedScheduleCount={
+            (Array.isArray(schedule.slots) ? schedule.slots.filter((s) => s.enabled).length : 0) +
+            (schedule.enabled ? 1 : 0)
+          }
           onSelectTab={setActiveTab}
           onSelectControlRoomTab={setControlRoomTab}
           onToggleCollapse={() => setIsSidebarCollapsed((v) => !v)}
@@ -269,6 +275,26 @@ export const App: React.FC = () => {
               onSelectLayoutProfile={selectLayoutProfile}
               onUpdateLayoutProfile={updateLayoutProfile}
               onOpenLayoutDesigner={() => setActiveTab('layout-designer')}
+            />
+          )}
+
+          {activeTab === 'scheduler' && (
+            <SchedulerView
+              schedule={schedule}
+              playlist={playlist}
+              playlistMode={playlistMode}
+              destinations={destinations}
+              layoutProfiles={layoutProfiles}
+              activeLayoutProfileId={activeLayoutProfileId}
+              metadata={metadata}
+              metadataPresets={metadataPresets}
+              telemetry={telemetry}
+              onConfigureSchedule={configureSchedule}
+              onRunSlotNow={runScheduledSlotNow}
+              onOpenMediaQueue={() => {
+                setActiveTab('studio');
+                setControlRoomTab('media-queue');
+              }}
             />
           )}
 

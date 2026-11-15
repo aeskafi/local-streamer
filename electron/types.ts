@@ -2,6 +2,7 @@ export type BinarySource = 'system' | 'bundled' | 'missing';
 
 export type StudioNavTab =
   | 'studio'
+  | 'scheduler'
   | 'layout-designer'
   | 'broadcast-hub'
   | 'integrations'
@@ -153,11 +154,71 @@ export interface StreamDestination {
   layoutProfileId?: string;
 }
 
+export type ScheduleRecurrence = 'once' | 'daily' | 'weekdays' | 'weekends' | 'weekly';
+
+export type ScheduleEndAction = 'stop-stream' | 'switch-to-brb' | 'keep-streaming';
+
+export interface ScheduledBroadcastSlot {
+  id: string;
+  title: string;
+  enabled: boolean;
+  startIsoTime: string;
+  durationMinutes: number; // 0 = play until queue ends, >0 = auto-end after N minutes
+  recurrence: ScheduleRecurrence;
+  daysOfWeek?: number[]; // 0 (Sun) - 6 (Sat) when recurrence === 'weekly'
+  playlistMode?: PlaylistMode;
+  mediaSourceMode: 'active-queue' | 'selected-items';
+  mediaItemIds?: string[];
+  destinationIds?: string[]; // empty/undefined = use all enabled destinations, or specific destination IDs
+  layoutProfileId?: string;
+  metadataPresetId?: string;
+  customStreamTitle?: string;
+  syncMetadataBeforeStart?: boolean;
+  startWithBrbWarmupSec?: number; // 0 = start program immediately, >0 = stream BRB slate for N seconds first
+  endAction: ScheduleEndAction;
+  lastTriggeredAt?: number | null;
+  lastStatus?: 'scheduled' | 'running' | 'completed' | 'skipped' | 'conflict';
+  notes?: string;
+}
+
+export interface ScheduleConflictWarning {
+  slotAId: string;
+  slotATitle: string;
+  slotBId: string;
+  slotBTitle: string;
+  overlapMinutes: number;
+  message: string;
+}
+
+export interface ScheduleExecutionLog {
+  id: string;
+  timestamp: number;
+  slotId?: string;
+  slotTitle: string;
+  event:
+    | 'armed'
+    | 'triggered'
+    | 'warmup-started'
+    | 'auto-stopped'
+    | 'recurrence-advanced'
+    | 'skipped'
+    | 'error';
+  detail: string;
+}
+
 export interface ScheduleConfig {
   enabled: boolean;
   targetIsoTime: string | null;
   remainingSec: number | null;
   triggered: boolean;
+  autoStopAfterMinutes?: number;
+  endAction?: ScheduleEndAction;
+  activeSlotId?: string | null;
+  activeSlotTitle?: string | null;
+  activeSlotEndMs?: number | null;
+  activeSlotRemainingSec?: number | null;
+  slots?: ScheduledBroadcastSlot[];
+  executionLogs?: ScheduleExecutionLog[];
 }
 
 export type StreamState =

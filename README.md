@@ -2,7 +2,7 @@
 
 <div align="center">
 
-**A standalone, 100% local, cross-platform desktop broadcast studio engineered with the YouTube Studio production design system for streaming pre-recorded video files directly to multiple live RTMP/RTMPS destinations (YouTube Live, Twitch, Kick, Instagram Live 9:16, Steam Store Broadcast, and Custom RTMP) simultaneously—complete with an interactive 16:9 & 9:16 Scene & Layout Designer, Multi-Platform Live Chat Aggregator & Overlay Compositor, OAuth 2.0 channel authorization, quota-optimized metadata & thumbnail synchronization, zero-CPU `-c:v copy` streaming, live `pipe:3` confidence monitoring, stereo VU metering, and automatic RTMP pipe recovery.**
+**A standalone, 100% local, cross-platform desktop broadcast studio engineered with the YouTube Studio production design system for streaming pre-recorded video files directly to multiple live RTMP/RTMPS destinations (YouTube Live, Twitch, Kick, Instagram Live 9:16, Steam Store Broadcast, and Custom RTMP) simultaneously—complete with a 24/7 Broadcast Playout Scheduler, interactive 16:9 & 9:16 Scene & Layout Designer with real-time live stream hot-swap, Multi-Source BRB Intermission Studio, Multi-Platform Live Chat Aggregator & Overlay Compositor, OAuth 2.0 channel authorization, quota-optimized metadata & thumbnail synchronization, zero-CPU `-c:v copy` streaming, live `pipe:3` confidence monitoring, stereo VU metering, and automatic RTMP pipe recovery.**
 
 [![Electron](https://img.shields.io/badge/Electron-34.x-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19.0-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -20,13 +20,14 @@
 
 1. [Overview](#overview)
 2. [YouTube Studio Production Design System & UI Architecture](#youtube-studio-production-design-system--ui-architecture)
-3. [OAuth 2.0 Channel Connection (3-Path Beginner-to-Pro Wizard)](#oauth-20-channel-connection-3-path-beginner-to-pro-wizard)
-4. [Quota-Optimized YouTube Data API v3 & Twitch Helix Sync](#quota-optimized-youtube-data-api-v3--twitch-helix-sync)
-5. [FFmpeg Broadcast Engine & Resilience Features](#ffmpeg-broadcast-engine--resilience-features)
-6. [System Architecture Diagram](#system-architecture-diagram)
-7. [Steam Deck & Linux Desktop Auto-Build Shortcut](#steam-deck--linux-desktop-auto-build-shortcut)
-8. [Getting Started & Commands](#getting-started--commands)
-9. [Project Structure](#project-structure)
+3. [Broadcast Playout Scheduler & 24/7 Stream Automation](#broadcast-playout-scheduler--247-stream-automation)
+4. [OAuth 2.0 Channel Connection (3-Path Beginner-to-Pro Wizard)](#oauth-20-channel-connection-3-path-beginner-to-pro-wizard)
+5. [Quota-Optimized YouTube Data API v3 & Twitch Helix Sync](#quota-optimized-youtube-data-api-v3--twitch-helix-sync)
+6. [FFmpeg Broadcast Engine, Real-Time Layout Hot-Swap & BRB Intermission Studio](#ffmpeg-broadcast-engine-real-time-layout-hot-swap--brb-intermission-studio)
+7. [System Architecture Diagram](#system-architecture-diagram)
+8. [Steam Deck & Linux Desktop Auto-Build Shortcut](#steam-deck--linux-desktop-auto-build-shortcut)
+9. [Getting Started & Commands](#getting-started--commands)
+10. [Project Structure](#project-structure)
 
 ---
 
@@ -71,11 +72,30 @@ Defined in [`src/index.css`](src/index.css), [`SystemHeader.tsx`](src/components
   - `40×40px` circular hamburger button, YouTube Studio play badge, centered global studio search bar (`max-width: 520px`, `border-radius: 8px`) with instant queue filtering, Stream Health pill (`EXCELLENT / GOOD / NO DATA`), Broadcast State badge (`READY / LIVE / ENDED`), `36px`-high `18px`-radius **Create** and **Go Live** pill buttons, `40×40px` circular utility icons (`Help`, `Notifications`, `Theme`, `Fullscreen Toggle F11`), and `32×32px` user avatar with channel switcher, keyboard shortcuts (`?`), and **Exit LocalStreamer Studio (`Ctrl+Q`)** menu.
 - **Collapsible Left Navigation Drawer (`256px` expanded / `72px` collapsed — [`StudioSidebar.tsx`](src/components/StudioSidebar.tsx)):**
   - Top **Channel Identity Card** with centered `112×112px` circular avatar, `15px` bold channel name, and `12px` handle/subscriber count.
-  - `40px`-high navigation items (`Dashboard`, `Content`, `Analytics`, `Comments & Logs`, `Subtitles & Metadata`, `Stream Keys & OAuth`) with `20×20px` icons, `24px` icon margin, and `#FF0000` left accent indicator bar.
+  - `40px`-high navigation items (`Dashboard`, `Content`, `Schedule & Playout`, `Layout & Chat Overlay`, `Analytics`, `Comments & Logs`, `Subtitles & Metadata`, `Stream Keys & OAuth`) with `20×20px` icons, `24px` icon margin, and `#FF0000` left accent indicator bar.
   - Fixed bottom footer entries for `Settings`, `Send feedback`, and **`Exit Studio` (`Ctrl+Q`)** with a fullscreen-safe confirmation & OS Sleep/Shutdown modal.
 - **Studio Data Tables ([`PlaylistManager.tsx`](src/components/PlaylistManager.tsx) & [`AnalyticsView.tsx`](src/views/AnalyticsView.tsx)):**
   - `48px` sticky Filter Bar with `Filter` icon and removable `16px`-radius filter chips.
   - `48px` Table Header (`12px` medium weight) and `72px` minimum-height rows with **`100×56px` (16:9) thumbnails** (`border-radius: 4px`), bottom-right `rgba(0, 0, 0, 0.8)` duration timestamp badges, 2-line clamped `13px` titles, visibility status icons, and a **Hover Action Bar** (`Edit`, `Analytics`, `Comments/Logs`, `Delete`).
+
+---
+
+## Broadcast Playout Scheduler & 24/7 Stream Automation
+
+Implemented in [`electron/schedulerEngine.ts`](electron/schedulerEngine.ts) and [`src/views/SchedulerView.tsx`](src/views/SchedulerView.tsx):
+
+- **Multi-Slot Broadcast Calendar & Recurring Playout Queue (`ScheduledBroadcastSlot[]`):**
+  - Schedule unlimited broadcast slots with **One-Time (`once`)**, **Every Day (`daily`)**, **Weekdays (`weekdays`, Mon–Fri)**, **Weekends (`weekends`, Sat–Sun)**, or **Weekly Custom Days (`weekly`, Sun–Sat)** recurrence patterns.
+  - Recurring slots automatically advance their `startIsoTime` to the next valid occurrence immediately after triggering.
+- **Granular Per-Slot Playout Overrides:**
+  - **Scene Layout Profile Override:** Assign `Horizontal 16:9 Studio` or `Vertical 9:16 Mobile` (Instagram Live / Shorts) per scheduled slot.
+  - **Target Platform Overrides:** Broadcast to all enabled RTMP destinations or select specific platforms per slot.
+  - **Media Source & Loop Mode:** Stream the entire active Media Queue or pick a specific subset of videos with per-slot `Sequential`, `Infinite Loop`, or `Single` playback mode.
+  - **Metadata Preset & Custom Title Override:** Automatically apply a saved metadata preset or custom broadcast title when the slot launches.
+  - **BRB "Starting Soon" Warmup Lead-In:** Optional warmup period (`30s`–`300s`) that starts the stream on the BRB intermission slate before automatically transitioning to the main video program.
+  - **Slot Duration Limits & End-of-Slot Actions:** Automatically end slots after a set duration (`15m`–`240m`) by **Stopping the Broadcast Cleanly**, **Switching to the BRB Intermission Slate**, or **Keeping the Queue Streaming**.
+- **Quick Countdown Timer & Conflict Detection:**
+  - One-click countdown presets (`+5m`, `+15m`, `+30m`, `+1h`, `+2h`), live `NEXT: HH:MM:SS` countdown pill in the top header, real-time overlap conflict detection (`detectScheduleConflicts`), media/destination readiness validation (`validateSlotReadiness`), and a persistent **Automated Playout Execution Log**.
 
 ---
 
@@ -105,7 +125,7 @@ Implemented in [`electron/platforms/youtube-api.ts`](electron/platforms/youtube-
 
 ---
 
-## FFmpeg Broadcast Engine & Resilience Features
+## FFmpeg Broadcast Engine, Real-Time Layout Hot-Swap & BRB Intermission Studio
 
 Implemented in [`electron/ffmpegEngine.ts`](electron/ffmpegEngine.ts) and [`electron/telemetryParser.ts`](electron/telemetryParser.ts):
 
@@ -120,9 +140,13 @@ Implemented in [`electron/ffmpegEngine.ts`](electron/ffmpegEngine.ts) and [`elec
     | **Steam Store Broadcast** | `1920×1080` (`16:9`) • `5,000`–`7,000 kbps` CBR | `7,000 kbps` CBR | `2s` (`-g 60`) | `rtmp://ingest-rtmp.broadcast.steamcontent.com/app` — Supports continuous `-stream_loop -1` store page broadcasts with `7,000 kbps` CBR cap. |
     | **Twitch** | `1920×1080` (`16:9`) • `6,000 kbps` CBR | `6,000 kbps` (`8,000k` hard limit) | `2s` (`-g 60`) | Regional `rtmp://live-*.twitch.tv/app` — Auto-transcodes $>8,200\text{ kbps}$ source recordings down to `6,000 kbps` CBR to prevent Twitch **Error 2000**. |
     | **Instagram Live (`9:16`)** | `1080×1920` (`9:16` Vertical) • `3,500`–`4,500 kbps` CBR | `4,500 kbps` CBR | `2s` (`-g 60`) | `rtmps://live-upload.instagram.com:443/rtmp` — Applies automatic `1080×1920` blurred background fill + centered video filter (`buildSceneLayoutVideoFilter`) and `44.1 kHz` AAC (`-ar 44100`). |
-- **Dynamic Scene & Layout Designer (`16:9` & `9:16` Vertical) + Multi-Platform Chat Overlay ([`LayoutDesignerView.tsx`](src/views/LayoutDesignerView.tsx), [`sceneCompositor.ts`](src/lib/sceneCompositor.ts), [`chatAggregator.ts`](electron/chatAggregator.ts)):**
+- **Dynamic Scene & Layout Designer (`16:9` & `9:16` Vertical) + Real-Time Live Stream Hot-Swap ([`LayoutDesignerView.tsx`](src/views/LayoutDesignerView.tsx), [`sceneCompositor.ts`](src/lib/sceneCompositor.ts), [`chatAggregator.ts`](electron/chatAggregator.ts)):**
   - **Interactive Composition Canvas:** Drag, resize, grid-snap, center-align, and z-order scene layers (`video` source, `chat-overlay`, `background-fill` blur, and `banner` branding) across `16:9` (`1920×1080`) and `9:16` (`1080×1920`) aspect ratios with per-destination layout profile assignment.
+  - **Real-Time Live Stream Updates (`burnOverlaysIntoStream`):** Banner and chat text changes update on-air instantaneously via atomic disk writes (`drawtext=textfile=...:reload=1`), while structural/geometry changes seamlessly hot-swap the FFmpeg pipeline (`hotSwapPipeline`) at the exact current playback second (`computeCurrentPlaybackOffsetSec`) without restarting the video.
   - **Unified Multi-Platform Chat Bus:** Ingests real-time chat from **Twitch IRC over TLS (`irc.chat.twitch.tv:6697`)**, **YouTube LiveChat polling**, and **Steam Broadcast chat** into a normalized `UnifiedChatMessage` stream with zero-GC `FrameBufferRingPool` compositing.
+- **Professional Multi-Source BRB (Be Right Back) Intermission Studio ([`SettingsView.tsx`](src/views/SettingsView.tsx), [`buildBrbSlateFfmpegCommand`](electron/telemetryParser.ts)):**
+  - Supports **4 Intermission Source Modes**: **Slate Card** (custom background/accent colors + live-editable titles), **Looping Video** (`-stream_loop -1` with silent stereo `anullsrc` audio bed fallback), **Still Image** (`-loop 1`), and **Active Scene Layout** (keeps live chat + banners active over the intermission card).
+  - Clicking **BRB Slate** pauses the main sequence and loops the intermission feed; clicking **Resume Live** seamlessly resumes the main video from the exact paused timestamp.
 - **Synchronized `pipe:3` Confidence Monitor + `tpad` Buffer Guard (`<= 2 min` clips):**
   - Extracts `320×180` MJPEG preview frames at `2 FPS` over `pipe:3` while keeping `Output #0` (RTMP tee muxer) and `Output #1` (`pipe:3`) header-synchronized with zero frame-burst stalls.
 - **Smart Multi-Track OBS Audio Selection:**
@@ -143,9 +167,11 @@ Implemented in [`electron/ffmpegEngine.ts`](electron/ffmpegEngine.ts) and [`elec
 ```mermaid
 flowchart LR
     subgraph UI["YouTube Studio Production UI (React 19 + Tailwind 4)"]
-        HD["56px Global Header\n(Search + Create + Go Live + Avatar)"]
-        SB["256px/72px Navigation Drawer\n(112px Channel Card + 6 Routes)"]
+        HD["56px Global Header\n(Search + Countdown + Go Live + Avatar)"]
+        SB["256px/72px Navigation Drawer\n(112px Channel Card + 7 Routes)"]
         CR["Live Control Room\n(16:9 Monitor + VU Meter + Sub-Tabs)"]
+        SC["Broadcast Playout Scheduler\n(Multi-Slot 24/7 + Conflict Detector)"]
+        LD["16:9 & 9:16 Layout Designer\n(Live Hot-Swap + Multi-Chat Overlay)"]
         DT["72px-Row Content Data Table\n(100x56 Thumbnails + Hover Toolbar)"]
         AN["Analytics & KPI Cards\n(28px Metrics + Audit Table)"]
     end
@@ -153,7 +179,8 @@ flowchart LR
     subgraph Main["Electron Main Process & Local Broadcast Engine"]
         OA["3-Path OAuth 2.0 Vault\n(127.0.0.1:8989 + safeStorage)"]
         PF["Quota-Optimized Pre-Flight Sync\n(YouTube v3 + Twitch Helix + SHA-256 Thumb Cache)"]
-        ENG["FFmpeg Multi-Stream Engine\n(-c:v copy + pipe:3 Monitor + Auto-Reconnect)"]
+        SE["Playout Scheduler Engine\n(Recurrence + Warmup + Auto-Stop)"]
+        ENG["FFmpeg Multi-Stream Engine\n(-c:v copy + Live Hot-Swap + BRB Loop + Auto-Reconnect)"]
         STG["Local State & Session Store"]
     end
 
@@ -161,14 +188,18 @@ flowchart LR
         YT["YouTube Live\n(rtmp://a.rtmp.youtube.com/live2)"]
         TW["Twitch Ingest"]
         KK["Kick (RTMPS)"]
+        IG["Instagram Live (9:16 RTMPS)"]
+        ST["Steam Store Broadcast"]
         CU["Custom RTMP/S"]
     end
 
-    HD & SB --> CR & DT & AN
+    HD & SB --> CR & SC & LD & DT & AN
     CR <--> OA & PF & ENG
+    SC <--> SE & ENG
+    LD <--> ENG
     DT <--> ENG
     AN <--> STG
-    ENG -->|"-f tee [f=flv:onfail=ignore]"| YT & TW & KK & CU
+    ENG -->|"-f tee [f=flv:onfail=ignore]"| YT & TW & KK & IG & ST & CU
 ```
 
 ---
@@ -227,15 +258,16 @@ local-streamer/
 │   ├── platforms/youtube-api.ts     # Quota-optimized YouTube Data API v3 sync & live thumbnail re-application
 │   ├── platforms/twitch-api.ts      # Twitch Helix channel metadata, category search & stream key discovery
 │   ├── chatAggregator.ts            # Unified Twitch IRC TLS, YouTube LiveChat & Steam chat aggregator bus
-│   ├── ffmpegEngine.ts              # FFmpeg process manager, -c:v copy optimizer, pipe:3 & auto-reconnect
+│   ├── ffmpegEngine.ts              # FFmpeg process manager, live layout hot-swap, BRB loop & auto-reconnect
+│   ├── schedulerEngine.ts           # Multi-slot playout scheduler, recurrence engine & conflict detector
 │   ├── powerManager.ts              # Cross-platform OS Auto Sleep / Auto Shut Down engine (Linux/Win/macOS)
-│   ├── telemetryParser.ts           # FFmpeg CLI builder, 9:16 filter builder, CBR optimizer & astats parser
+│   ├── telemetryParser.ts           # FFmpeg CLI builder, 9:16 filter builder, BRB builder & astats parser
 │   ├── preFlightSync.ts             # Atomic Pre-Flight orchestrator (YouTube, Twitch, Kick, Instagram, Steam)
-│   ├── storage.ts                   # Persistent JSON state, layout profiles & session history store
+│   ├── storage.ts                   # Persistent JSON state, layout profiles, schedule slots & session store
 │   └── main.ts                      # Electron main process, IPC handlers, native dialogs & system tray
 ├── src/
 │   ├── components/
-│   │   ├── SystemHeader.tsx         # 56px YouTube Studio top bar (search, Create menu, Go Live, avatar)
+│   │   ├── SystemHeader.tsx         # 56px YouTube Studio top bar (search, countdown pill, Create, Go Live)
 │   │   ├── StudioSidebar.tsx        # 256px/72px collapsible drawer with 112x112px channel identity card
 │   │   ├── PlaylistManager.tsx      # 72px-row YouTube Studio content table with 100x56px thumbnails
 │   │   ├── ChannelConnectWizardModal.tsx # 3-path guided OAuth 2.0 channel connection modal
@@ -243,11 +275,12 @@ local-streamer/
 │   │   └── hud/                     # LivePreviewCanvas (pipe:3 2fps MJPEG) & AudioVUMeter (stereo dBFS)
 │   ├── views/
 │   │   ├── LiveControlRoomView.tsx  # Main YouTube Studio Live Control Room workspace
+│   │   ├── SchedulerView.tsx        # Multi-slot 24/7 Broadcast Playout Scheduler & Automation studio
 │   │   ├── LayoutDesignerView.tsx   # Interactive 16:9 & 9:16 Scene Layout Designer & Live Chat Overlay studio
 │   │   ├── BroadcastHubView.tsx     # Subtitles & universal metadata preset hub
 │   │   ├── IntegrationsView.tsx     # Stream keys & OAuth 2.0 account vault
 │   │   ├── AnalyticsView.tsx        # 28px KPI cards, throughput charts & 72px-row session audit table
-│   │   └── SettingsView.tsx         # Hardware acceleration, EBU R128 loudnorm & BRB slate settings
+│   │   └── SettingsView.tsx         # Hardware acceleration, EBU R128 loudnorm & Multi-Source BRB studio
 │   ├── lib/
 │   │   ├── sceneCompositor.ts       # OffscreenCanvas compositor & zero-GC FrameBufferRingPool
 │   │   └── thumbnail.ts             # Client-side 1280x720 (16:9) JPEG <2MB thumbnail normalizer

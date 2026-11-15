@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BarChart3,
+  CalendarClock,
   Film,
   KeyRound,
   Layers,
@@ -26,6 +27,7 @@ interface StudioSidebarProps {
   telemetry: TelemetrySnapshot;
   accounts: Record<OAuthProvider, ConnectedAccount>;
   sessionCount: number;
+  armedScheduleCount?: number;
   onSelectTab: (tab: StudioNavTab) => void;
   onSelectControlRoomTab?: (tab: ControlRoomTab) => void;
   onToggleCollapse: () => void;
@@ -49,6 +51,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   telemetry,
   accounts,
   sessionCount,
+  armedScheduleCount = 0,
   onSelectTab,
   onSelectControlRoomTab,
   onOpenChannelSettings,
@@ -84,6 +87,14 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
         onSelectTab('studio');
         onSelectControlRoomTab?.('media-queue');
       },
+    },
+    {
+      id: 'scheduler',
+      label: 'Schedule & Playout',
+      icon: CalendarClock,
+      isActive: activeTab === 'scheduler',
+      badge: armedScheduleCount > 0 ? armedScheduleCount : 'AUTO',
+      onClick: () => onSelectTab('scheduler'),
     },
     {
       id: 'layout-designer',

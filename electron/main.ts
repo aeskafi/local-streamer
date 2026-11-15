@@ -19,6 +19,11 @@ import { reapplyYouTubeThumbnailWhenLive } from './platforms/youtube-api';
 import { executeSystemPowerAction } from './powerManager';
 import { chatAggregator } from './chatAggregator';
 import {
+  evaluateScheduleTick,
+  normalizeScheduleConfig,
+  resolveScheduledLaunchPayload,
+} from './schedulerEngine';
+import {
   BroadcastMetadata,
   BroadcastSessionRecord,
   ChatAggregatorStatus,
@@ -302,57 +307,73 @@ function startBackgroundScheduler(): void {
     const current = stateStore.getState();
     const sched = current.schedule;
 
-    if (!sched.enabled || !sched.targetIsoTime) {
-      return;
+    const evalResult = evaluateScheduleTick(sched, Date.now());
+
+    if (evalResult.autoEndAction) {
+      stateStore.updateState({ schedule: evalResult.updatedSchedule });
+      mainWindow?.webContents.send('schedule:tick', evalResult.updatedSchedule);
+
+      const snap = ffmpegEngine.getTelemetrySnapshot();
+      if (snap.state === 'live' || snap.state === 'starting') {
+        if (evalResult.autoEndAction === 'stop-stream') {
+          showNativeNotification(
+            'Scheduled Slot Completed',
+            `Auto-stopping "${evalResult.autoEndSlotTitle || 'Scheduled Broadcast'}".`
+          );
+          ffmpegEngine.stopBroadcast(false);
+        } else if (evalResult.autoEndAction === 'switch-to-brb') {
+          showNativeNotification(
+            'Scheduled Slot Completed',
+            `Switching "${evalResult.autoEndSlotTitle || 'Scheduled Broadcast'}" to BRB Intermission.`
+          );
+          ffmpegEngine.toggleBrbSlate(true);
+        }
+      }
     }
 
-    const targetMs = new Date(sched.targetIsoTime).getTime();
-    if (Number.isNaN(targetMs)) return;
-
-    const nowMs = Date.now();
-    const diffSec = Math.max(0, Math.ceil((targetMs - nowMs) / 1000));
-
-    const updatedSchedule: ScheduleConfig = {
-      ...sched,
-      remainingSec: diffSec,
-    };
-
-    if (diffSec <= 0 && !sched.triggered) {
-      updatedSchedule.enabled = false;
-      updatedSchedule.triggered = true;
-      updatedSchedule.remainingSec = 0;
-
-      stateStore.updateState({ schedule: updatedSchedule });
-      mainWindow?.webContents.send('schedule:tick', updatedSchedule);
+    if (evalResult.triggerSlot || evalResult.triggerQuickTimer) {
+      stateStore.updateState({ schedule: evalResult.updatedSchedule });
+      mainWindow?.webContents.send('schedule:tick', evalResult.updatedSchedule);
       mainWindow?.webContents.send('schedule:triggered');
 
+      const slotTitle = evalResult.triggerSlot?.title || 'Scheduled Broadcast';
       showNativeNotification(
-        'Scheduled Broadcast Triggered',
+        `Scheduled Broadcast: ${slotTitle}`,
         'Initiating automated local FFmpeg multi-stream pipeline now.'
       );
 
       const snap = ffmpegEngine.getTelemetrySnapshot();
       if (snap.state === 'idle' || snap.state === 'error') {
         const freshState = stateStore.getState();
-        const activeLayout =
-          freshState.layoutProfiles?.find((p) => p.id === freshState.activeLayoutProfileId) ||
-          freshState.layoutProfiles?.[0];
-        ffmpegEngine.startBroadcast({
-          playlist: freshState.playlist,
-          playlistMode: freshState.playlistMode,
-          bufferGuard: freshState.bufferGuard,
-          destinations: freshState.destinations,
-          metadata: freshState.metadata,
-          settings: freshState.settings,
-          layoutProfile: activeLayout,
-          startIndex: 0,
-        });
+        const { payload, metadataToSync, warmupSec } = resolveScheduledLaunchPayload(
+          freshState,
+          evalResult.triggerSlot
+        );
+
+        if (metadataToSync) {
+          stateStore.updateState({ metadata: metadataToSync });
+        }
+
+        const res = ffmpegEngine.startBroadcast(payload);
+        if (res.ok && warmupSec > 0) {
+          setTimeout(() => {
+            ffmpegEngine.toggleBrbSlate(true);
+            setTimeout(() => {
+              const currentSnap = ffmpegEngine.getTelemetrySnapshot();
+              if (currentSnap.brbActive) {
+                ffmpegEngine.toggleBrbSlate(false);
+              }
+            }, warmupSec * 1000);
+          }, 500);
+        }
       }
       return;
     }
 
-    stateStore.updateState({ schedule: updatedSchedule });
-    mainWindow?.webContents.send('schedule:tick', updatedSchedule);
+    if (evalResult.changed) {
+      stateStore.updateState({ schedule: evalResult.updatedSchedule });
+      mainWindow?.webContents.send('schedule:tick', evalResult.updatedSchedule);
+    }
   }, 1000);
 }
 
@@ -622,16 +643,7 @@ function registerIpcHandlers(): void {
   );
 
   ipcMain.handle('schedule:configure', (_event, schedule: ScheduleConfig) => {
-    let remainingSec: number | null = null;
-    if (schedule.enabled && schedule.targetIsoTime) {
-      const diff = Math.ceil((new Date(schedule.targetIsoTime).getTime() - Date.now()) / 1000);
-      remainingSec = Math.max(0, diff);
-    }
-    const normalized: ScheduleConfig = {
-      ...schedule,
-      remainingSec,
-      triggered: false,
-    };
+    const normalized = normalizeScheduleConfig(schedule, Date.now());
     stateStore.updateState({ schedule: normalized });
     return normalized;
   });

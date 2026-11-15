@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell,
+  CalendarClock,
   HelpCircle,
   Keyboard,
   Loader2,
@@ -61,6 +62,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
   health,
   destinations,
   telemetry,
+  schedule,
   accounts,
   playlist,
   onStartBroadcast,
@@ -281,6 +283,27 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
           </span>
         </div>
 
+        {/* Armed Schedule Countdown Pill (when a quick timer or scheduled slot is armed) */}
+        {schedule && schedule.remainingSec !== null && (
+          <div
+            onClick={() => onNavigateTab?.('scheduler')}
+            className="hidden lg:flex items-center gap-1.5 px-3 h-[32px] rounded-full border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 yt-badge cursor-pointer hover:bg-emerald-500/20 transition"
+            title="Click to open Broadcast Playout Scheduler"
+          >
+            <CalendarClock className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="font-mono">
+              NEXT:{' '}
+              {[
+                Math.floor(schedule.remainingSec / 3600),
+                Math.floor((schedule.remainingSec % 3600) / 60),
+                schedule.remainingSec % 60,
+              ]
+                .map((v) => String(v).padStart(2, '0'))
+                .join(':')}
+            </span>
+          </div>
+        )}
+
         {/* Broadcast State Badge (READY / LIVE / ENDED) */}
         <div
           className={`hidden md:flex items-center gap-1.5 px-3 h-[32px] rounded-full border yt-badge ${
@@ -366,6 +389,25 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                   </div>
                   <div className="text-[11px] text-[var(--yt-text-secondary)]">
                     Start RTMP multi-stream broadcast
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateMenuOpen(false);
+                  onNavigateTab?.('scheduler');
+                }}
+                className="w-full px-4 py-2.5 text-left flex items-center gap-3 yt-row-hover cursor-pointer"
+              >
+                <CalendarClock className="w-4 h-4 text-[#3EA6FF]" />
+                <div>
+                  <div className="text-[13px] font-medium text-[var(--yt-text-primary)]">
+                    Schedule broadcast
+                  </div>
+                  <div className="text-[11px] text-[var(--yt-text-secondary)]">
+                    24/7 playout slots &amp; timers
                   </div>
                 </div>
               </button>

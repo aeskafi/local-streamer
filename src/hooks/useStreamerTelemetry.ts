@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudioToastItem } from '../components/StudioToast';
 import { normalizeThumbnailDataUrl } from '../lib/thumbnail';
+import { createScheduleLog, normalizeScheduleConfig } from '../../electron/schedulerEngine';
 import {
   AudioLevelsPayload,
   BroadcastMetadata,
@@ -23,6 +24,7 @@ import {
   PreFlightSyncResult,
   PreviewFramePayload,
   ScheduleConfig,
+  ScheduledBroadcastSlot,
   SceneLayoutProfile,
   StartBroadcastResponse,
   StreamDestination,
@@ -1030,20 +1032,25 @@ export function useStreamerTelemetry() {
   );
 
   const configureSchedule = useCallback(async (nextSchedule: ScheduleConfig) => {
+    const normalized = normalizeScheduleConfig(nextSchedule, Date.now());
     const api = window.streamerAPI;
     if (api) {
-      const updated = await api.configureSchedule(nextSchedule);
+      const updated = await api.configureSchedule(normalized);
       setSchedule(updated);
     } else {
-      const resp = await fetch('/api/schedule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nextSchedule),
-      });
-      if (resp.ok) {
-        setSchedule(await resp.json());
-      } else {
-        setSchedule(nextSchedule);
+      try {
+        const resp = await fetch('/api/schedule', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(normalized),
+        });
+        if (resp.ok) {
+          setSchedule(await resp.json());
+        } else {
+          setSchedule(normalized);
+        }
+      } catch {
+        setSchedule(normalized);
       }
     }
   }, []);
@@ -1489,6 +1496,49 @@ export function useStreamerTelemetry() {
     return resp.json();
   }, []);
 
+  const runScheduledSlotNow = useCallback(
+    async (slot: ScheduledBroadcastSlot) => {
+      if (slot.layoutProfileId) {
+        setActiveLayoutProfileId(slot.layoutProfileId);
+        persistState({ activeLayoutProfileId: slot.layoutProfileId });
+      }
+      if (slot.playlistMode) {
+        setPlaylistModeState(slot.playlistMode);
+        persistState({ playlistMode: slot.playlistMode });
+      }
+      if (slot.customStreamTitle && slot.customStreamTitle.trim()) {
+        setMetadataState((prev) => {
+          const next = { ...prev, title: slot.customStreamTitle!.trim() };
+          persistState({ metadata: next });
+          return next;
+        });
+      }
+
+      const nowMs = Date.now();
+      const logEntry = createScheduleLog(
+        slot.title,
+        'triggered',
+        `Manually launched scheduled slot "${slot.title}".`,
+        slot.id,
+        nowMs
+      );
+
+      await configureSchedule({
+        ...schedule,
+        activeSlotId: slot.id,
+        activeSlotTitle: slot.title,
+        activeSlotEndMs: slot.durationMinutes > 0 ? nowMs + slot.durationMinutes * 60_000 : null,
+        activeSlotRemainingSec: slot.durationMinutes > 0 ? slot.durationMinutes * 60 : null,
+        endAction: slot.endAction || 'stop-stream',
+        executionLogs: [logEntry, ...(schedule.executionLogs || [])],
+      });
+
+      pushToast('Launching Scheduled Slot', `Starting "${slot.title}" now...`, 'info');
+      await startBroadcast(false);
+    },
+    [configureSchedule, persistState, pushToast, schedule, startBroadcast]
+  );
+
   const clearLogs = useCallback(() => {
     setLogs([]);
   }, []);
@@ -1809,6 +1859,7 @@ export function useStreamerTelemetry() {
     addCustomDestination,
     removeDestination,
     configureSchedule,
+    runScheduledSlotNow,
     updateMetadata,
     saveMetadataPreset,
     loadMetadataPreset,
