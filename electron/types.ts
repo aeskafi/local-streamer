@@ -3,6 +3,8 @@ export type BinarySource = 'system' | 'bundled' | 'missing';
 export type StudioNavTab =
   | 'studio'
   | 'scheduler'
+  | 'calendar'
+  | 'platform-profiles'
   | 'layout-designer'
   | 'broadcast-hub'
   | 'integrations'
@@ -295,6 +297,43 @@ export interface SmartQueueState {
   graceSec: number;
 }
 
+// --- Hybrid Buffer + NovinHub/beeHUB Database Schema (Profiles, TimeSlots, Queue) ---
+
+export interface PlatformEncodingProfile {
+  id: string;
+  platform: DestinationPlatform;
+  aspectRatio: SceneAspectRatio;
+  videoBitrate: number;
+  overlayConfig: {
+    layoutProfileId?: string;
+    padded9x16?: boolean;
+    blurPadding?: boolean;
+    burnOverlays?: boolean;
+    resolution?: string;
+  };
+}
+
+export interface HybridTimeSlotRecord {
+  id: string;
+  dayOfWeek: number[];
+  time: string;
+  label?: string;
+  enabled?: boolean;
+  durationMinutes?: number;
+  endAction?: ScheduleEndAction;
+}
+
+export interface HybridQueueRecord {
+  id: string;
+  mediaPath: string;
+  mediaName?: string;
+  assetId?: string;
+  assignedDate: string;
+  assignedSlotId: string;
+  status: QueueEntryStatus;
+  activeProfiles: string[];
+}
+
 export type StreamState =
   | 'idle'
   | 'syncing_metadata'
@@ -557,6 +596,9 @@ export interface PersistedAppState {
   uiPreferences?: UiPreferences;
   library?: LibraryAsset[];
   smartQueue?: SmartQueueState;
+  profiles?: PlatformEncodingProfile[];
+  timeSlots?: HybridTimeSlotRecord[];
+  queue?: HybridQueueRecord[];
 }
 
 export interface StartBroadcastPayload {

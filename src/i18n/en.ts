@@ -6,7 +6,9 @@ export const en = {
   // Navigation
   'nav.dashboard': 'Dashboard',
   'nav.content': 'Content',
-  'nav.schedule': 'Schedule & Playout',
+  'nav.schedule': 'Smart Queue Board',
+  'nav.calendar': 'Content Calendar',
+  'nav.platformProfiles': 'Platform Profiles',
   'nav.layout': 'Layout & Chat Overlay',
   'nav.analytics': 'Analytics',
   'nav.comments': 'Comments & Logs',

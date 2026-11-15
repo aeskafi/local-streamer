@@ -72,7 +72,7 @@ Defined in [`src/index.css`](src/index.css), [`SystemHeader.tsx`](src/components
   - `40×40px` circular hamburger button, YouTube Studio play badge, centered global studio search bar (`max-width: 520px`, `border-radius: 8px`) with instant queue filtering, Stream Health pill (`EXCELLENT / GOOD / NO DATA`), Broadcast State badge (`READY / LIVE / ENDED`), `36px`-high `18px`-radius **Create** and **Go Live** pill buttons, `40×40px` circular utility icons (`Help`, `Notifications`, `Theme`, `Fullscreen Toggle F11`), and `32×32px` user avatar with channel switcher, keyboard shortcuts (`?`), and **Exit LocalStreamer Studio (`Ctrl+Q`)** menu.
 - **Collapsible Left Navigation Drawer (`256px` expanded / `72px` collapsed — [`StudioSidebar.tsx`](src/components/StudioSidebar.tsx)):**
   - Top **Channel Identity Card** with centered `112×112px` circular avatar, `15px` bold channel name, and `12px` handle/subscriber count.
-  - `40px`-high navigation items (`Dashboard`, `Content`, `Schedule & Playout`, `Layout & Chat Overlay`, `Analytics`, `Comments & Logs`, `Subtitles & Metadata`, `Stream Keys & OAuth`) with `20×20px` icons, `24px` icon margin, and `#FF0000` left accent indicator bar.
+  - `40px`-high navigation items (`Dashboard`, `Content`, `Smart Queue Board`, `Content Calendar`, `Platform Profiles`, `Layout & Chat Overlay`, `Analytics`, `Comments & Logs`, `Subtitles & Metadata`, `Stream Keys & OAuth`) with `20×20px` icons, `24px` icon margin, and `#FF0000` accent indicator bar.
   - Fixed bottom footer entries for `Settings`, `Send feedback`, and **`Exit Studio` (`Ctrl+Q`)** with a fullscreen-safe confirmation & OS Sleep/Shutdown modal.
 - **Studio Data Tables ([`PlaylistManager.tsx`](src/components/PlaylistManager.tsx) & [`AnalyticsView.tsx`](src/views/AnalyticsView.tsx)):**
   - `48px` sticky Filter Bar with `Filter` icon and removable `16px`-radius filter chips.
@@ -82,12 +82,13 @@ Defined in [`src/index.css`](src/index.css), [`SystemHeader.tsx`](src/components
 
 ## Broadcast Playout Scheduler, Buffer-Inspired Smart Queue & Dual Calendar Engine (Gregorian & Jalali)
 
-Implemented in [`electron/queueEngine.ts`](electron/queueEngine.ts), [`electron/schedulerEngine.ts`](electron/schedulerEngine.ts), [`src/views/SchedulerView.tsx`](src/views/SchedulerView.tsx), [`src/components/scheduler/SmartQueuePanel.tsx`](src/components/scheduler/SmartQueuePanel.tsx), [`src/components/scheduler/ContentCalendarPanel.tsx`](src/components/scheduler/ContentCalendarPanel.tsx), and [`src/lib/calendar/jalali.ts`](src/lib/calendar/jalali.ts):
+Implemented in [`electron/queueEngine.ts`](electron/queueEngine.ts), [`electron/schedulerService.ts`](electron/schedulerService.ts), [`src/store/hybridSchedulerStore.ts`](src/store/hybridSchedulerStore.ts), [`electron/schedulerEngine.ts`](electron/schedulerEngine.ts), [`src/views/SchedulerView.tsx`](src/views/SchedulerView.tsx), [`src/components/scheduler/SmartQueuePanel.tsx`](src/components/scheduler/SmartQueuePanel.tsx), [`src/components/scheduler/ContentCalendarPanel.tsx`](src/components/scheduler/ContentCalendarPanel.tsx), and [`src/lib/calendar/jalali.ts`](src/lib/calendar/jalali.ts):
 
 ### 1. Buffer-Inspired Smart Time-Slot Queue & Advanced Media Library ([`SmartQueuePanel.tsx`](src/components/scheduler/SmartQueuePanel.tsx))
-- **Weekly Recurring Time Slots (`QueueSlotTemplate[]`):** Define weekly recurring broadcast slots once (e.g., everyday at `18:00` Prime Time and `21:00` Late Evening) instead of manually picking dates and times for every video.
-- **Drag-and-Drop Auto-Fill Queue (`QueueEntry[]`):** Drop local video files directly into the **Media Library** (automatically probing duration, resolution, codecs, and bitrate via `ffprobe`) and click **Add to next free slot** or drag videos onto any upcoming slot occurrence to schedule, reorder, or swap slots automatically.
-- **Automated 1-Second Queue Playout Loop:** The background scheduler in [`electron/main.ts`](electron/main.ts) and [`electron/viteLocalServerPlugin.ts`](electron/viteLocalServerPlugin.ts) monitors upcoming queue occurrences, launches due videos automatically via `ffmpegEngine.startBroadcast`, tracks `queued` $\rightarrow$ `running` $\rightarrow$ `aired` status, and increments `timesAired` per library asset.
+- **Weekly Recurring Time Slots (`QueueSlotTemplate[]` / `TimeSlots`):** Define weekly recurring broadcast slots once (e.g., everyday at `18:00` Prime Time and `21:00` Late Evening) instead of manually picking dates and times for every video.
+- **Drag-and-Drop Auto-Fill Queue (`QueueEntry[]` / `Queue`):** Drop local video files directly into the **Media Library** (automatically probing duration, resolution, codecs, and bitrate via `ffprobe`) and click **Add to next free slot** or drag videos onto any upcoming slot occurrence to schedule, reorder, or swap slots automatically.
+- **Non-Destructive `SchedulerService` Wrapper ([`electron/schedulerService.ts`](electron/schedulerService.ts)):** Runs a 1-second background check against upcoming `TimeSlots` and `Queue` occurrences, feeds the resolved launch payload directly into `ffmpegEngine.startBroadcast`, tracks `queued` $\rightarrow$ `running` $\rightarrow$ `aired` status, and increments `timesAired` per library asset.
+- **Hybrid JSON + IndexedDB Schema Store ([`src/store/hybridSchedulerStore.ts`](src/store/hybridSchedulerStore.ts)):** Automatically mirrors `Profiles` (`{ id, platform, aspectRatio, videoBitrate, overlayConfig }`), `TimeSlots` (`{ id, dayOfWeek[], time }`), and `Queue` (`{ id, mediaPath, assignedDate, assignedSlotId, status, activeProfiles }`) into both `LocalStreamerHybridSchedulerDB` (IndexedDB) and JSON storage.
 
 ### 2. NovinHub & beeHUB Bilingual Localization (EN / FA) & Dual Calendar Engine ([`ContentCalendarPanel.tsx`](src/components/scheduler/ContentCalendarPanel.tsx))
 - **Dual Gregorian & Jalali (Solar Hijri) Monthly Content Calendar:** Toggle instantaneously between **Gregorian** and **Jalali (`شمسی`)** calendars with accurate 33-year-cycle leap-year calculation (`gregorianToJalali` / `jalaliToGregorian`), localized Persian digits (`۰`–`۹`), and configurable first day of week (`Saturday`, `Sunday`, or `Monday`).
@@ -271,6 +272,7 @@ local-streamer/
 │   ├── chatAggregator.ts            # Unified Twitch IRC TLS, YouTube LiveChat & Steam chat aggregator bus
 │   ├── ffmpegEngine.ts              # FFmpeg process manager, live layout hot-swap, BRB loop & auto-reconnect
 │   ├── queueEngine.ts               # Buffer-style Smart Time-Slot Queue & Media Library playout engine
+│   ├── schedulerService.ts          # Non-destructive SchedulerService wrapper feeding FFmpeg/RTMP engine
 │   ├── schedulerEngine.ts           # Multi-slot playout scheduler, recurrence engine & conflict detector
 │   ├── powerManager.ts              # Cross-platform OS Auto Sleep / Auto Shut Down engine (Linux/Win/macOS)
 │   ├── telemetryParser.ts           # FFmpeg CLI builder, 9:16 filter builder, BRB builder & astats parser
@@ -287,6 +289,8 @@ local-streamer/
 │   │   ├── scheduler/               # SmartQueuePanel (Buffer queue + Media Library) & ContentCalendarPanel (Jalali/Gregorian)
 │   │   └── hud/                     # LivePreviewCanvas (pipe:3 2fps MJPEG) & AudioVUMeter (stereo dBFS)
 │   ├── i18n/                        # Bilingual English (LTR) & Persian (RTL) dictionaries and I18nProvider
+│   ├── store/
+│   │   └── hybridSchedulerStore.ts  # Dual JSON + IndexedDB store for Profiles, TimeSlots & Queue schemas
 │   ├── lib/
 │   │   ├── calendar/                # Dependency-free Jalali (Solar Hijri) <-> Gregorian conversion & monthGrid
 │   │   ├── sceneCompositor.ts       # OffscreenCanvas compositor & zero-GC FrameBufferRingPool

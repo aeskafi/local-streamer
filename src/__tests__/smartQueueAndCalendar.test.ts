@@ -26,6 +26,11 @@ import {
   removeEntry,
 } from '../../electron/queueEngine';
 import type { LibraryAsset, PersistedAppState, SmartQueueState } from '../types/ipc';
+import {
+  createHybridSchemaSnapshot,
+  DEFAULT_PLATFORM_PROFILES,
+} from '../store/hybridSchedulerStore';
+import { SchedulerService } from '../../electron/schedulerService';
 import { en } from '../i18n/en';
 import { fa } from '../i18n/fa';
 
@@ -238,6 +243,109 @@ describe('Buffer-Inspired Smart Time-Slot Queue Engine', () => {
     expect(rows.length).toBeGreaterThan(0);
     expect(rows[0].entry?.assetId).toBe('asset-a');
     expect(rows[0].asset?.name).toBe('PrimeShow.mp4');
+  });
+
+  it('projects Profiles, TimeSlots, and Queue database schemas and triggers SchedulerService', () => {
+    const nowMs = new Date(2026, 4, 10, 17, 55, 0).getTime();
+    const assetA = mockAsset('asset-a', 'PrimeShow.mp4');
+    const assigned = appendAssetToNextFree(DEFAULT_SMART_QUEUE, assetA.id, nowMs);
+    const snapshot = createHybridSchemaSnapshot(
+      assigned.queue,
+      [assetA],
+      DEFAULT_PLATFORM_PROFILES
+    );
+
+    expect(snapshot.Profiles.length).toBeGreaterThanOrEqual(2);
+    expect(snapshot.Profiles[0]).toHaveProperty('aspectRatio');
+    expect(snapshot.Profiles[0]).toHaveProperty('videoBitrate');
+    expect(snapshot.Profiles[0]).toHaveProperty('overlayConfig');
+
+    expect(snapshot.TimeSlots.length).toBeGreaterThanOrEqual(2);
+    expect(snapshot.TimeSlots[0]).toHaveProperty('dayOfWeek');
+    expect(snapshot.TimeSlots[0]).toHaveProperty('time');
+
+    expect(snapshot.Queue).toHaveLength(1);
+    expect(snapshot.Queue[0]).toMatchObject({
+      mediaPath: '/videos/PrimeShow.mp4',
+      assignedSlotId: assigned.entry!.slotTemplateId,
+      assignedDate: assigned.entry!.occurrenceIso,
+      status: 'queued',
+    });
+    expect(snapshot.Queue[0].activeProfiles.length).toBeGreaterThan(0);
+
+    let launchedPayload: unknown = null;
+    let currentState: PersistedAppState = {
+      playlist: [],
+      playlistMode: 'sequential',
+      bufferGuard: false,
+      destinations: [],
+      schedule: { enabled: false, targetIsoTime: null, remainingSec: null, triggered: false },
+      metadata: {
+        title: 'Test',
+        description: '',
+        visibility: 'public',
+        thumbnailPath: null,
+        thumbnailDataUrl: null,
+        youtubeCategoryId: '20',
+        youtubeMadeForKids: false,
+        youtubeAutoStart: true,
+        youtubeAutoStop: true,
+        twitchCategoryId: '',
+        twitchCategoryName: '',
+        twitchTags: [],
+        enablePreFlightSync: false,
+      },
+      metadataPresets: [],
+      accounts: {} as any,
+      oauthCredentials: {
+        youtubeClientId: '',
+        youtubeClientSecret: '',
+        twitchClientId: '',
+        twitchClientSecret: '',
+        loopbackPort: 44555,
+      },
+      sessionHistory: [],
+      settings: {
+        hardwareAccel: 'software',
+        videoBitrateKbps: 6000,
+        audioBitrateKbps: 160,
+        x264Preset: 'veryfast',
+        keyframeIntervalSec: 2,
+        audioNormalization: 'off',
+        enableLivePreviewThumbnails: true,
+        previewIntervalSec: 2,
+        customFfmpegFlags: '',
+        brbSlateTitle: 'BRB',
+        brbSlateSubtitle: 'Stand by',
+        brbCustomVideoPath: null,
+      },
+      layoutProfiles: [],
+      activeLayoutProfileId: 'layout-horizontal-16x9',
+      uiPreferences: DEFAULT_UI_PREFERENCES,
+      library: [assetA],
+      smartQueue: assigned.queue,
+    };
+
+    const service = new SchedulerService({
+      getState: () => currentState,
+      updateState: (partial) => {
+        currentState = { ...currentState, ...partial };
+        return currentState;
+      },
+      getTelemetrySnapshot: () =>
+        ({
+          state: 'idle',
+        }) as any,
+      startBroadcast: (payload) => {
+        launchedPayload = payload;
+        return { ok: true };
+      },
+    });
+
+    const dueMs = Date.parse(assigned.entry!.occurrenceIso) + 5000;
+    const launch = service.tick(dueMs);
+    expect(launch).toBeDefined();
+    expect(launchedPayload).not.toBeNull();
   });
 });
 

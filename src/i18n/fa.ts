@@ -4,7 +4,9 @@ export const fa: Record<TranslationKey, string> = {
   // Navigation
   'nav.dashboard': 'داشبورد',
   'nav.content': 'محتوا',
-  'nav.schedule': 'زمان‌بندی و پخش',
+  'nav.schedule': 'صف هوشمند پخش',
+  'nav.calendar': 'تقویم محتوا (شمسی/میلادی)',
+  'nav.platformProfiles': 'پروفایل‌های پلتفرم',
   'nav.layout': 'چیدمان و چت',
   'nav.analytics': 'تحلیل‌ها',
   'nav.comments': 'نظرات و گزارش‌ها',

@@ -296,7 +296,7 @@ export const App: React.FC = () => {
               />
             )}
 
-            {activeTab === 'scheduler' && (
+            {(activeTab === 'scheduler' || activeTab === 'calendar') && (
               <SchedulerView
                 schedule={schedule}
                 playlist={playlist}
@@ -310,6 +310,7 @@ export const App: React.FC = () => {
                 smartQueue={smartQueue}
                 library={library}
                 uiPreferences={uiPreferences}
+                initialSubTab={activeTab === 'calendar' ? 'calendar' : 'smart-queue'}
                 onConfigureSchedule={configureSchedule}
                 onRunSlotNow={runScheduledSlotNow}
                 onUpdateSmartQueue={updateSmartQueue}
@@ -386,7 +387,7 @@ export const App: React.FC = () => {
               />
             )}
 
-            {activeTab === 'settings' && (
+            {(activeTab === 'settings' || activeTab === 'platform-profiles') && (
               <SettingsView
                 settings={settings}
                 health={systemHealth}

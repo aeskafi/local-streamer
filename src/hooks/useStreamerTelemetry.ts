@@ -8,6 +8,11 @@ import {
   mediaItemToLibraryAsset,
 } from '../../electron/queueEngine';
 import {
+  createHybridSchemaSnapshot,
+  DEFAULT_PLATFORM_PROFILES,
+  syncHybridSchemaToIndexedDB,
+} from '../store/hybridSchedulerStore';
+import {
   AudioLevelsPayload,
   BroadcastMetadata,
   BroadcastSessionRecord,
@@ -437,6 +442,11 @@ export function useStreamerTelemetry() {
   useEffect(() => {
     libraryRef.current = library;
   }, [library]);
+
+  useEffect(() => {
+    const snapshot = createHybridSchemaSnapshot(smartQueue, library, DEFAULT_PLATFORM_PROFILES);
+    void syncHybridSchemaToIndexedDB(snapshot);
+  }, [smartQueue, library]);
 
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(INITIAL_TELEMETRY);
   const [previewFrame, setPreviewFrame] = useState<PreviewFramePayload | null>(null);

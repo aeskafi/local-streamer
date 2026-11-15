@@ -2,6 +2,7 @@ import React from 'react';
 import { useI18n } from '../i18n';
 import {
   BarChart3,
+  Calendar,
   CalendarClock,
   Film,
   KeyRound,
@@ -10,6 +11,7 @@ import {
   LogOut,
   MessageSquareText,
   Settings,
+  Sliders,
   Subtitles,
   Youtube,
 } from 'lucide-react';
@@ -95,8 +97,24 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
       label: t('nav.schedule'),
       icon: CalendarClock,
       isActive: activeTab === 'scheduler',
-      badge: armedScheduleCount > 0 ? armedScheduleCount : 'AUTO',
+      badge: armedScheduleCount > 0 ? armedScheduleCount : 'QUEUE',
       onClick: () => onSelectTab('scheduler'),
+    },
+    {
+      id: 'calendar',
+      label: t('nav.calendar'),
+      icon: Calendar,
+      isActive: activeTab === 'calendar',
+      badge: 'DUAL',
+      onClick: () => onSelectTab('calendar'),
+    },
+    {
+      id: 'platform-profiles',
+      label: t('nav.platformProfiles'),
+      icon: Sliders,
+      isActive: activeTab === 'platform-profiles',
+      badge: '4K/9:16',
+      onClick: () => onSelectTab('platform-profiles'),
     },
     {
       id: 'layout-designer',

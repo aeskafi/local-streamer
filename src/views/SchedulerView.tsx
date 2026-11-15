@@ -61,6 +61,7 @@ interface SchedulerViewProps {
   smartQueue: SmartQueueState;
   library: LibraryAsset[];
   uiPreferences: UiPreferences;
+  initialSubTab?: 'smart-queue' | 'calendar' | 'advanced';
   onConfigureSchedule: (schedule: ScheduleConfig) => void;
   onRunSlotNow: (slot: ScheduledBroadcastSlot) => void;
   onUpdateSmartQueue: (next: SmartQueueState) => void;
@@ -124,6 +125,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
   smartQueue,
   library,
   uiPreferences,
+  initialSubTab = 'smart-queue',
   onConfigureSchedule,
   onRunSlotNow,
   onUpdateSmartQueue,
@@ -133,7 +135,10 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
   onOpenMediaQueue,
 }) => {
   const { t } = useI18n();
-  const [schedulerTab, setSchedulerTab] = useState<'smart-queue' | 'calendar' | 'advanced'>('smart-queue');
+  const [schedulerTab, setSchedulerTab] = useState<'smart-queue' | 'calendar' | 'advanced'>(initialSubTab);
+  React.useEffect(() => {
+    setSchedulerTab(initialSubTab);
+  }, [initialSubTab]);
   const slots: ScheduledBroadcastSlot[] = useMemo(
     () => (Array.isArray(schedule.slots) ? schedule.slots : []),
     [schedule.slots]
