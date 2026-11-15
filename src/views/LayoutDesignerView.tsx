@@ -116,6 +116,12 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
   const [simMessage, setSimMessage] = useState(
     'Testing real-time chat overlay on the 60fps compositor canvas!'
   );
+  const [chatFilterPlatform, setChatFilterPlatform] = useState<'all' | ChatPlatformOrigin>('all');
+
+  const filteredChatMessages =
+    chatFilterPlatform === 'all'
+      ? chatMessages
+      : chatMessages.filter((m) => m.platform === chatFilterPlatform);
 
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
   const compositorCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -915,15 +921,47 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
               </div>
             </div>
 
+            {/* Unified Chat Inbox Platform Filter Pills */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'twitch', label: 'Twitch' },
+                    { id: 'youtube', label: 'YouTube' },
+                    { id: 'instagram', label: 'Instagram' },
+                    { id: 'steam', label: 'Steam' },
+                    { id: 'kick', label: 'Kick' },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setChatFilterPlatform(pill.id)}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition cursor-pointer ${
+                      chatFilterPlatform === pill.id
+                        ? 'bg-[#3EA6FF] text-[#0D0D0D]'
+                        : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[10px] font-mono text-zinc-400">
+                {filteredChatMessages.length} msg(s)
+              </span>
+            </div>
+
             {/* Live Normalized Chat Stream */}
             <div className="h-44 overflow-y-auto rounded-lg bg-[#090b10] border border-zinc-800 p-3 space-y-2 text-xs">
-              {chatMessages.length === 0 ? (
+              {filteredChatMessages.length === 0 ? (
                 <div className="text-zinc-500 text-center py-10">
                   Click &ldquo;Start Live Chat Bus&rdquo; or inject a test message below to preview
                   animated chat overlays on the canvas.
                 </div>
               ) : (
-                chatMessages.slice(-25).map((m) => (
+                filteredChatMessages.slice(-25).map((m) => (
                   <div key={m.id} className="flex items-start gap-2 leading-snug">
                     <span
                       style={{ backgroundColor: `${m.color}25`, color: m.color }}

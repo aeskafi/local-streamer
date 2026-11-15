@@ -7,6 +7,7 @@ import { FfmpegEngine } from './ffmpegEngine';
 import { DEFAULT_ACCOUNTS, LocalStateStore } from './storage';
 import { buildFfmpegMultiStreamCommand } from './telemetryParser';
 import { LoopbackOAuthServer } from './auth/oauthServer';
+import { processQueueTick } from './queueEngine';
 import { executePreFlightMetadataSync, searchTwitchCategoriesCatalog } from './preFlightSync';
 import {
   evaluateScheduleTick,
@@ -224,6 +225,38 @@ export function localStreamerServerPlugin(): Plugin {
         }
       }, 1000);
       timer.unref();
+
+      const queueTimer = setInterval(() => {
+        const state = stateStore.getState();
+        if (!state.smartQueue) return;
+        const snap = ffmpegEngine.getTelemetrySnapshot();
+        const streamIdle = snap.state === 'idle' || snap.state === 'error';
+        const result = processQueueTick(state, Date.now(), streamIdle);
+        if (result.changed) {
+          stateStore.updateState({ smartQueue: result.smartQueue, library: result.library });
+          broadcastSse('queue', { smartQueue: result.smartQueue, library: result.library });
+        }
+        if (result.launch) {
+          if (result.launch.metadataToSync) {
+            stateStore.updateState({ metadata: result.launch.metadataToSync });
+          }
+          ffmpegEngine.startBroadcast(result.launch.payload);
+          const slotDuration = result.launch.slot.durationMinutes;
+          if (slotDuration > 0) {
+            const updated = {
+              ...stateStore.getState().schedule,
+              activeSlotId: result.launch.entry.id,
+              activeSlotTitle: result.launch.asset.name,
+              activeSlotEndMs: Date.now() + slotDuration * 60_000,
+              activeSlotRemainingSec: slotDuration * 60,
+              endAction: result.launch.slot.endAction,
+            };
+            stateStore.updateState({ schedule: updated });
+            broadcastSse('schedule', updated);
+          }
+        }
+      }, 1000);
+      queueTimer.unref();
 
       server.middlewares.use(async (req, res, next) => {
         const url = req.url || '';

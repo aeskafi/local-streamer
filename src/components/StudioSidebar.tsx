@@ -1,4 +1,5 @@
 import React from 'react';
+import { useI18n } from '../i18n';
 import {
   BarChart3,
   CalendarClock,
@@ -57,6 +58,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   onOpenChannelSettings,
   onRequestExitApp,
 }) => {
+  const { t } = useI18n();
   const isLive = telemetry.state === 'live' || telemetry.state === 'starting';
   const ytAcc = accounts?.youtube;
   const twAcc = accounts?.twitch;
@@ -65,7 +67,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
   const navItems: StudioDrawerItem[] = [
     {
       id: 'dashboard',
-      label: 'Dashboard',
+      label: t('nav.dashboard'),
       icon: LayoutDashboard,
       isActive: activeTab === 'studio' && controlRoomTab !== 'media-queue',
       badge: isLive ? 'LIVE' : undefined,
@@ -78,7 +80,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
     },
     {
       id: 'content',
-      label: 'Content',
+      label: t('nav.content'),
       icon: Film,
       isActive:
         (activeTab === 'studio' && controlRoomTab === 'media-queue') ||
@@ -90,7 +92,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
     },
     {
       id: 'scheduler',
-      label: 'Schedule & Playout',
+      label: t('nav.schedule'),
       icon: CalendarClock,
       isActive: activeTab === 'scheduler',
       badge: armedScheduleCount > 0 ? armedScheduleCount : 'AUTO',
@@ -98,7 +100,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
     },
     {
       id: 'layout-designer',
-      label: 'Layout & Chat Overlay',
+      label: t('nav.layout'),
       icon: Layers,
       isActive: activeTab === 'layout-designer',
       badge: '9:16',
@@ -106,7 +108,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
     },
     {
       id: 'analytics',
-      label: 'Analytics',
+      label: t('nav.analytics'),
       icon: BarChart3,
       isActive: activeTab === 'analytics',
       badge: sessionCount > 0 ? sessionCount : undefined,
@@ -114,7 +116,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
     },
     {
       id: 'comments',
-      label: 'Comments & Logs',
+      label: t('nav.comments'),
       icon: MessageSquareText,
       isActive: activeTab === 'studio' && controlRoomTab === 'stream-health',
       onClick: () => {
@@ -124,14 +126,14 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
     },
     {
       id: 'subtitles',
-      label: 'Subtitles & Metadata',
+      label: t('nav.subtitles'),
       icon: Subtitles,
       isActive: activeTab === 'broadcast-hub',
       onClick: () => onSelectTab('broadcast-hub'),
     },
     {
       id: 'integrations',
-      label: 'Stream Keys & OAuth',
+      label: t('nav.integrations'),
       icon: KeyRound,
       isActive: activeTab === 'integrations',
       onClick: () => onSelectTab('integrations'),
@@ -171,12 +173,12 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                 </div>
               )}
               <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[11px] font-medium text-white px-2">
-                Switch Channel
+                {t('sidebar.switchChannel')}
               </div>
             </button>
 
             <div className="text-[12px] font-medium text-[var(--yt-text-secondary)]">
-              Your channel
+              {t('sidebar.yourChannel')}
             </div>
             <div className="text-[15px] leading-[20px] font-bold text-[var(--yt-text-primary)] truncate max-w-[216px] mt-0.5">
               {primaryAccount ? primaryAccount.displayName : 'LocalStreamer Studio'}
@@ -184,7 +186,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
             <div className="text-[12px] leading-[16px] text-[var(--yt-text-secondary)] truncate max-w-[216px] mt-0.5">
               {primaryAccount
                 ? `${primaryAccount.handle} • ${primaryAccount.subscriberOrFollowerCount}`
-                : 'Click avatar to link OAuth 2.0'}
+                : t('sidebar.linkOauth')}
             </div>
           </div>
         ) : (
@@ -222,7 +224,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                 type="button"
                 onClick={item.onClick}
                 title={collapsed ? item.label : undefined}
-                className={`w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-left transition-colors cursor-pointer relative ${
+                className={`w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-start transition-colors cursor-pointer relative ${
                   item.isActive
                     ? 'bg-[var(--yt-active-item)] text-[#FF0000] font-medium'
                     : 'text-[var(--yt-text-secondary)] hover:bg-[var(--yt-row-hover)] hover:text-[var(--yt-text-primary)]'
@@ -230,12 +232,12 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
               >
                 {/* Left border pill accent when active */}
                 {item.isActive && (
-                  <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-[#FF0000]" />
+                  <span className="absolute start-0 top-2 bottom-2 w-[3px] rounded-e bg-[#FF0000]" />
                 )}
 
                 <Icon
                   className={`w-[20px] h-[20px] shrink-0 ${
-                    collapsed ? 'mx-auto' : 'mr-[24px]'
+                    collapsed ? 'mx-auto' : 'me-[24px]'
                   } ${item.isActive ? 'text-[#FF0000]' : 'text-current'}`}
                 />
 
@@ -269,23 +271,23 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
         <button
           type="button"
           onClick={() => onSelectTab('settings')}
-          title={collapsed ? 'Settings' : undefined}
-          className={`w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-left transition-colors cursor-pointer relative ${
+          title={collapsed ? t('nav.settings') : undefined}
+          className={`w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-start transition-colors cursor-pointer relative ${
             activeTab === 'settings'
               ? 'bg-[var(--yt-active-item)] text-[#FF0000] font-medium'
               : 'text-[var(--yt-text-secondary)] hover:bg-[var(--yt-row-hover)] hover:text-[var(--yt-text-primary)]'
           }`}
         >
           {activeTab === 'settings' && (
-            <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-[#FF0000]" />
+            <span className="absolute start-0 top-2 bottom-2 w-[3px] rounded-e bg-[#FF0000]" />
           )}
           <Settings
             className={`w-[20px] h-[20px] shrink-0 ${
-              collapsed ? 'mx-auto' : 'mr-[24px]'
+              collapsed ? 'mx-auto' : 'me-[24px]'
             } ${activeTab === 'settings' ? 'text-[#FF0000]' : 'text-current'}`}
           />
           {!collapsed && (
-            <span className="yt-text-nav truncate text-[var(--yt-text-primary)]">Settings</span>
+            <span className="yt-text-nav truncate text-[var(--yt-text-primary)]">{t('nav.settings')}</span>
           )}
         </button>
 
@@ -296,14 +298,14 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
             onSelectControlRoomTab?.('stream-health');
           }}
           title={collapsed ? 'Send feedback & diagnostics' : undefined}
-          className="w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-left text-[var(--yt-text-secondary)] hover:bg-[var(--yt-row-hover)] hover:text-[var(--yt-text-primary)] transition-colors cursor-pointer"
+          className="w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-start text-[var(--yt-text-secondary)] hover:bg-[var(--yt-row-hover)] hover:text-[var(--yt-text-primary)] transition-colors cursor-pointer"
         >
           <MessageSquareText
-            className={`w-[20px] h-[20px] shrink-0 ${collapsed ? 'mx-auto' : 'mr-[24px]'}`}
+            className={`w-[20px] h-[20px] shrink-0 ${collapsed ? 'mx-auto' : 'me-[24px]'}`}
           />
           {!collapsed && (
             <span className="yt-text-nav truncate text-[var(--yt-text-primary)]">
-              Send feedback
+              {t('nav.feedback')}
             </span>
           )}
         </button>
@@ -313,16 +315,16 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
           type="button"
           onClick={onRequestExitApp}
           title={collapsed ? 'Exit LocalStreamer Studio (Ctrl+Q)' : 'Safely quit LocalStreamer Studio'}
-          className="w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-left text-[#FF0000]/90 hover:bg-[#FF0000]/15 hover:text-[#FF0000] transition-colors cursor-pointer group"
+          className="w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-start text-[#FF0000]/90 hover:bg-[#FF0000]/15 hover:text-[#FF0000] transition-colors cursor-pointer group"
         >
           <LogOut
             className={`w-[20px] h-[20px] shrink-0 text-[#FF0000] ${
-              collapsed ? 'mx-auto' : 'mr-[24px]'
+              collapsed ? 'mx-auto' : 'me-[24px]'
             }`}
           />
           {!collapsed && (
             <div className="flex items-center justify-between flex-1 min-w-0">
-              <span className="yt-text-nav truncate text-[#FF0000] font-medium">Exit Studio</span>
+              <span className="yt-text-nav truncate text-[#FF0000] font-medium">{t('nav.exit')}</span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)] text-[var(--yt-text-secondary)]">
                 Ctrl+Q
               </span>

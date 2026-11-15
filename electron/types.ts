@@ -221,6 +221,80 @@ export interface ScheduleConfig {
   executionLogs?: ScheduleExecutionLog[];
 }
 
+// --- Localization, Calendar, Media Library & Smart Queue (Buffer-style time-slot queue) ---
+
+export type UiLocale = 'en' | 'fa';
+export type CalendarSystemId = 'gregorian' | 'jalali';
+
+export interface UiPreferences {
+  locale: UiLocale;
+  calendarSystem: CalendarSystemId;
+  /** 0 = Sunday ... 6 = Saturday. Persian calendars conventionally start on Saturday (6). */
+  weekStartsOn: 0 | 1 | 6;
+}
+
+export type LibraryAssetStatus = 'draft' | 'ready' | 'scheduled' | 'aired';
+
+export interface LibraryAsset {
+  id: string;
+  path: string;
+  name: string;
+  status: LibraryAssetStatus;
+  tags: string[];
+  addedAt: number;
+  durationSec: number;
+  width: number;
+  height: number;
+  fps: number;
+  videoCodec: string;
+  audioCodec: string;
+  bitrateKbps: number;
+  sizeBytes: number;
+  format: string;
+  audioStreamIndex?: number;
+  timesAired: number;
+  lastAiredAt?: number;
+}
+
+/** A weekly recurring wall-clock slot, e.g. "every day at 18:00". Times are local to the host machine. */
+export interface QueueSlotTemplate {
+  id: string;
+  label: string;
+  enabled: boolean;
+  /** 24h "HH:MM" in host-local time. */
+  timeLocal: string;
+  /** 0 = Sunday ... 6 = Saturday. */
+  days: number[];
+  /** 0 = play until the media ends. */
+  durationMinutes: number;
+  destinationIds?: string[];
+  layoutProfileId?: string;
+  endAction: ScheduleEndAction;
+}
+
+export type QueueEntryStatus = 'queued' | 'running' | 'aired' | 'skipped' | 'missed';
+
+export interface QueueEntry {
+  id: string;
+  assetId: string;
+  slotTemplateId: string;
+  /** UTC ISO timestamp of the exact slot occurrence this entry is bound to. */
+  occurrenceIso: string;
+  status: QueueEntryStatus;
+  addedAt: number;
+  startedAt?: number;
+}
+
+export interface SmartQueueState {
+  slots: QueueSlotTemplate[];
+  entries: QueueEntry[];
+  /** When true, newly added videos land in the next free occurrence automatically. */
+  autoFill: boolean;
+  lookaheadDays: number;
+  /** Seconds after an occurrence that it may still launch (e.g. app was busy/restarted). */
+  graceSec: number;
+}
+
 export type StreamState =
   | 'idle'
   | 'syncing_metadata'
@@ -480,6 +554,9 @@ export interface PersistedAppState {
   layoutProfiles?: SceneLayoutProfile[];
   activeLayoutProfileId?: string;
   enableSceneCompositor?: boolean;
+  uiPreferences?: UiPreferences;
+  library?: LibraryAsset[];
+  smartQueue?: SmartQueueState;
 }
 
 export interface StartBroadcastPayload {
@@ -584,6 +661,9 @@ export interface ElectronBridgeAPI {
   onLog: (callback: (entry: LogEntry) => void) => () => void;
   onScheduleTick: (callback: (schedule: ScheduleConfig) => void) => () => void;
   onScheduleTriggered: (callback: () => void) => () => void;
+  onQueueUpdated?: (
+    callback: (payload: { smartQueue: SmartQueueState; library: LibraryAsset[] }) => void
+  ) => () => void;
   onOAuthUpdated: (callback: (accounts: Record<OAuthProvider, ConnectedAccount>) => void) => () => void;
   onAuthStateUpdated?: (callback: (accounts: Record<OAuthProvider, ConnectedAccount>) => void) => () => void;
   onPreviewFrame: (callback: (payload: PreviewFramePayload) => void) => () => void;

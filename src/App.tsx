@@ -14,6 +14,7 @@ import { AnalyticsView } from './views/AnalyticsView';
 import { SettingsView } from './views/SettingsView';
 import { useStreamerTelemetry } from './hooks/useStreamerTelemetry';
 import { OAuthProvider } from './types/ipc';
+import { I18nProvider } from './i18n';
 
 export const App: React.FC = () => {
   const {
@@ -97,6 +98,13 @@ export const App: React.FC = () => {
     stopChatAggregator,
     sendSimulatedChat,
     selectBrbMediaFile,
+    uiPreferences,
+    updateUiPreferences,
+    library,
+    updateLibrary,
+    ingestFilesToLibrary,
+    smartQueue,
+    updateSmartQueue,
   } = useStreamerTelemetry();
 
   const [connectWizard, setConnectWizard] = useState<{
@@ -154,60 +162,31 @@ export const App: React.FC = () => {
   }, [addFilesViaDialog, setActiveTab]);
 
   return (
-    <div
-      data-theme={theme}
-      className="h-screen w-screen flex flex-col yt-canvas overflow-hidden transition-colors"
-    >
-      {/* Top YouTube Studio Global App Header (56px fixed height) */}
-      <SystemHeader
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        health={systemHealth}
-        destinations={destinations}
-        telemetry={telemetry}
-        schedule={schedule}
-        accounts={accounts}
-        playlist={playlist}
-        onStartBroadcast={startBroadcast}
-        onStopBroadcast={stopBroadcast}
-        onToggleSidebar={() => setIsSidebarCollapsed((v) => !v)}
-        onAddLocalVideos={addFilesViaDialog}
-        onNavigateTab={(tab, subTab) => {
-          setActiveTab(tab);
-          if (subTab) {
-            setControlRoomTab(subTab);
-          }
-        }}
-        onOpenChannelSettings={() =>
-          setConnectWizard({
-            open: true,
-            provider: accounts.youtube?.connected
-              ? 'youtube'
-              : accounts.twitch?.connected
-                ? 'twitch'
-                : 'youtube',
-          })
-        }
-        onRequestExitApp={() => setExitModalOpen(true)}
-        onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
-      />
-
-      {/* Middle Studio Layout: Left Collapsible Navigation Drawer (256px / 72px) + Main Work Area */}
-      <div className="flex-1 flex overflow-hidden min-h-0">
-        <StudioSidebar
-          activeTab={activeTab}
-          controlRoomTab={controlRoomTab}
-          collapsed={isSidebarCollapsed}
+    <I18nProvider preferences={uiPreferences}>
+      <div
+        data-theme={theme}
+        className="h-screen w-screen flex flex-col yt-canvas overflow-hidden transition-colors"
+      >
+        {/* Top YouTube Studio Global App Header (56px fixed height) */}
+        <SystemHeader
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          health={systemHealth}
+          destinations={destinations}
           telemetry={telemetry}
+          schedule={schedule}
           accounts={accounts}
-          sessionCount={sessionHistory.length}
-          armedScheduleCount={
-            (Array.isArray(schedule.slots) ? schedule.slots.filter((s) => s.enabled).length : 0) +
-            (schedule.enabled ? 1 : 0)
-          }
-          onSelectTab={setActiveTab}
-          onSelectControlRoomTab={setControlRoomTab}
-          onToggleCollapse={() => setIsSidebarCollapsed((v) => !v)}
+          playlist={playlist}
+          onStartBroadcast={startBroadcast}
+          onStopBroadcast={stopBroadcast}
+          onToggleSidebar={() => setIsSidebarCollapsed((v) => !v)}
+          onAddLocalVideos={addFilesViaDialog}
+          onNavigateTab={(tab, subTab) => {
+            setActiveTab(tab);
+            if (subTab) {
+              setControlRoomTab(subTab);
+            }
+          }}
           onOpenChannelSettings={() =>
             setConnectWizard({
               open: true,
@@ -219,161 +198,213 @@ export const App: React.FC = () => {
             })
           }
           onRequestExitApp={() => setExitModalOpen(true)}
+          onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
+          onToggleLocale={() => {
+            const nextLocale = uiPreferences.locale === 'fa' ? 'en' : 'fa';
+            updateUiPreferences({
+              locale: nextLocale,
+              calendarSystem: nextLocale === 'fa' ? 'jalali' : 'gregorian',
+              weekStartsOn: nextLocale === 'fa' ? 6 : 0,
+            });
+          }}
         />
 
-        <main className="flex-1 overflow-hidden min-h-0 yt-canvas">
-          {activeTab === 'studio' && (
-            <LiveControlRoomView
-              controlRoomTab={controlRoomTab}
-              onSelectControlRoomTab={setControlRoomTab}
-              playlist={playlist}
-              playlistMode={playlistMode}
-              bufferGuard={bufferGuard}
-              isProbing={isProbing}
-              destinations={destinations}
-              schedule={schedule}
-              metadata={metadata}
-              presets={metadataPresets}
-              accounts={accounts}
-              oauthCredentials={oauthCredentials}
-              telemetry={telemetry}
-              previewFrame={previewFrame}
-              audioLevels={audioLevels}
-              logs={logs}
-              commandPreview={commandPreview}
-              settings={settings}
-              brbSlateTitle={settings.brbSlateTitle}
-              brbSlateSubtitle={settings.brbSlateSubtitle}
-              onAddViaDialog={addFilesViaDialog}
-              onDropFiles={addDroppedFiles}
-              onAddByPath={addFileByPath}
-              onReorder={reorderPlaylist}
-              onRemove={removePlaylistItem}
-              onChangeMode={setPlaylistMode}
-              onToggleBufferGuard={setBufferGuard}
-              onUpdateDestination={updateDestination}
-              onAddCustomDestination={addCustomDestination}
-              onRemoveDestination={removeDestination}
-              onConfigureSchedule={configureSchedule}
-              onUpdateMetadata={updateMetadata}
-              onUpdateSettings={updateSettings}
-              onSavePreset={saveMetadataPreset}
-              onLoadPreset={loadMetadataPreset}
-              onDeletePreset={deleteMetadataPreset}
-              onSelectThumbnail={selectThumbnailImage}
-              onSyncMetadataNow={syncMetadataNow}
-              onSearchTwitchCategories={searchTwitchCategories}
-              onStartOAuth={startOAuthHandshake}
-              onOpenConnectWizard={(provider) => setConnectWizard({ open: true, provider })}
-              onDisconnectOAuth={disconnectOAuthAccount}
-              onRefreshOAuth={refreshOAuthToken}
-              onUpdateCredentials={updateOAuthCredentials}
-              onToggleBrbSlate={toggleBrbSlate}
-              onClearLogs={clearLogs}
-              layoutProfiles={layoutProfiles}
-              activeLayoutProfileId={activeLayoutProfileId}
-              onSelectLayoutProfile={selectLayoutProfile}
-              onUpdateLayoutProfile={updateLayoutProfile}
-              onOpenLayoutDesigner={() => setActiveTab('layout-designer')}
-            />
-          )}
+        {/* Middle Studio Layout: Left Collapsible Navigation Drawer (256px / 72px) + Main Work Area */}
+        <div className="flex-1 flex overflow-hidden min-h-0">
+          <StudioSidebar
+            activeTab={activeTab}
+            controlRoomTab={controlRoomTab}
+            collapsed={isSidebarCollapsed}
+            telemetry={telemetry}
+            accounts={accounts}
+            sessionCount={sessionHistory.length}
+            armedScheduleCount={
+              (Array.isArray(schedule.slots) ? schedule.slots.filter((s) => s.enabled).length : 0) +
+              (schedule.enabled ? 1 : 0) +
+              (smartQueue.entries || []).filter((e) => e.status === 'queued').length
+            }
+            onSelectTab={setActiveTab}
+            onSelectControlRoomTab={setControlRoomTab}
+            onToggleCollapse={() => setIsSidebarCollapsed((v) => !v)}
+            onOpenChannelSettings={() =>
+              setConnectWizard({
+                open: true,
+                provider: accounts.youtube?.connected
+                  ? 'youtube'
+                  : accounts.twitch?.connected
+                    ? 'twitch'
+                    : 'youtube',
+              })
+            }
+            onRequestExitApp={() => setExitModalOpen(true)}
+          />
 
-          {activeTab === 'scheduler' && (
-            <SchedulerView
-              schedule={schedule}
-              playlist={playlist}
-              playlistMode={playlistMode}
-              destinations={destinations}
-              layoutProfiles={layoutProfiles}
-              activeLayoutProfileId={activeLayoutProfileId}
-              metadata={metadata}
-              metadataPresets={metadataPresets}
-              telemetry={telemetry}
-              onConfigureSchedule={configureSchedule}
-              onRunSlotNow={runScheduledSlotNow}
-              onOpenMediaQueue={() => {
-                setActiveTab('studio');
-                setControlRoomTab('media-queue');
-              }}
-            />
-          )}
+          <main className="flex-1 overflow-hidden min-h-0 yt-canvas">
+            {activeTab === 'studio' && (
+              <LiveControlRoomView
+                controlRoomTab={controlRoomTab}
+                onSelectControlRoomTab={setControlRoomTab}
+                playlist={playlist}
+                playlistMode={playlistMode}
+                bufferGuard={bufferGuard}
+                isProbing={isProbing}
+                destinations={destinations}
+                schedule={schedule}
+                metadata={metadata}
+                presets={metadataPresets}
+                accounts={accounts}
+                oauthCredentials={oauthCredentials}
+                telemetry={telemetry}
+                previewFrame={previewFrame}
+                audioLevels={audioLevels}
+                logs={logs}
+                commandPreview={commandPreview}
+                settings={settings}
+                brbSlateTitle={settings.brbSlateTitle}
+                brbSlateSubtitle={settings.brbSlateSubtitle}
+                onAddViaDialog={addFilesViaDialog}
+                onDropFiles={addDroppedFiles}
+                onAddByPath={addFileByPath}
+                onReorder={reorderPlaylist}
+                onRemove={removePlaylistItem}
+                onChangeMode={setPlaylistMode}
+                onToggleBufferGuard={setBufferGuard}
+                onUpdateDestination={updateDestination}
+                onAddCustomDestination={addCustomDestination}
+                onRemoveDestination={removeDestination}
+                onConfigureSchedule={configureSchedule}
+                onUpdateMetadata={updateMetadata}
+                onUpdateSettings={updateSettings}
+                onSavePreset={saveMetadataPreset}
+                onLoadPreset={loadMetadataPreset}
+                onDeletePreset={deleteMetadataPreset}
+                onSelectThumbnail={selectThumbnailImage}
+                onSyncMetadataNow={syncMetadataNow}
+                onSearchTwitchCategories={searchTwitchCategories}
+                onStartOAuth={startOAuthHandshake}
+                onOpenConnectWizard={(provider) => setConnectWizard({ open: true, provider })}
+                onDisconnectOAuth={disconnectOAuthAccount}
+                onRefreshOAuth={refreshOAuthToken}
+                onUpdateCredentials={updateOAuthCredentials}
+                onToggleBrbSlate={toggleBrbSlate}
+                onClearLogs={clearLogs}
+                layoutProfiles={layoutProfiles}
+                activeLayoutProfileId={activeLayoutProfileId}
+                onSelectLayoutProfile={selectLayoutProfile}
+                onUpdateLayoutProfile={updateLayoutProfile}
+                onOpenLayoutDesigner={() => setActiveTab('layout-designer')}
+              />
+            )}
 
-          {activeTab === 'layout-designer' && (
-            <LayoutDesignerView
-              layoutProfiles={layoutProfiles}
-              activeLayoutProfileId={activeLayoutProfileId}
-              destinations={destinations}
-              previewFrame={previewFrame}
-              chatMessages={chatMessages}
-              chatStatus={chatStatus}
-              burnOverlaysIntoStream={
-                (layoutProfiles.find((p) => p.id === activeLayoutProfileId) || layoutProfiles[0])
-                  ?.burnOverlaysIntoStream ?? true
-              }
-              onSelectLayoutProfile={selectLayoutProfile}
-              onUpdateLayoutProfile={updateLayoutProfile}
-              onAssignDestinationLayout={assignDestinationLayout}
-              onStartChatAggregator={startChatAggregator}
-              onStopChatAggregator={stopChatAggregator}
-              onSendSimulatedChat={sendSimulatedChat}
-            />
-          )}
+            {activeTab === 'scheduler' && (
+              <SchedulerView
+                schedule={schedule}
+                playlist={playlist}
+                playlistMode={playlistMode}
+                destinations={destinations}
+                layoutProfiles={layoutProfiles}
+                activeLayoutProfileId={activeLayoutProfileId}
+                metadata={metadata}
+                metadataPresets={metadataPresets}
+                telemetry={telemetry}
+                smartQueue={smartQueue}
+                library={library}
+                uiPreferences={uiPreferences}
+                onConfigureSchedule={configureSchedule}
+                onRunSlotNow={runScheduledSlotNow}
+                onUpdateSmartQueue={updateSmartQueue}
+                onUpdateLibrary={updateLibrary}
+                onIngestFilesToLibrary={ingestFilesToLibrary}
+                onUpdateUiPreferences={updateUiPreferences}
+                onOpenMediaQueue={() => {
+                  setActiveTab('studio');
+                  setControlRoomTab('media-queue');
+                }}
+              />
+            )}
 
-          {activeTab === 'broadcast-hub' && (
-            <BroadcastHubView
-              metadata={metadata}
-              presets={metadataPresets}
-              destinations={destinations}
-              accounts={accounts}
-              onUpdateMetadata={updateMetadata}
-              onSavePreset={saveMetadataPreset}
-              onLoadPreset={loadMetadataPreset}
-              onDeletePreset={deleteMetadataPreset}
-              onSelectThumbnail={selectThumbnailImage}
-              onSyncMetadataNow={syncMetadataNow}
-              onSearchTwitchCategories={searchTwitchCategories}
-              onUpdateDestination={updateDestination}
-            />
-          )}
+            {activeTab === 'layout-designer' && (
+              <LayoutDesignerView
+                layoutProfiles={layoutProfiles}
+                activeLayoutProfileId={activeLayoutProfileId}
+                destinations={destinations}
+                previewFrame={previewFrame}
+                chatMessages={chatMessages}
+                chatStatus={chatStatus}
+                burnOverlaysIntoStream={
+                  (layoutProfiles.find((p) => p.id === activeLayoutProfileId) || layoutProfiles[0])
+                    ?.burnOverlaysIntoStream ?? true
+                }
+                onSelectLayoutProfile={selectLayoutProfile}
+                onUpdateLayoutProfile={updateLayoutProfile}
+                onAssignDestinationLayout={assignDestinationLayout}
+                onStartChatAggregator={startChatAggregator}
+                onStopChatAggregator={stopChatAggregator}
+                onSendSimulatedChat={sendSimulatedChat}
+              />
+            )}
 
-          {activeTab === 'integrations' && (
-            <IntegrationsView
-              accounts={accounts}
-              oauthCredentials={oauthCredentials}
-              destinations={destinations}
-              onStartOAuth={startOAuthHandshake}
-              onOpenConnectWizard={(provider) => setConnectWizard({ open: true, provider })}
-              onDisconnectOAuth={disconnectOAuthAccount}
-              onRefreshOAuth={refreshOAuthToken}
-              onUpdateCredentials={updateOAuthCredentials}
-              onUpdateDestination={updateDestination}
-              onAddCustomDestination={addCustomDestination}
-              onRemoveDestination={removeDestination}
-            />
-          )}
+            {activeTab === 'broadcast-hub' && (
+              <BroadcastHubView
+                metadata={metadata}
+                presets={metadataPresets}
+                destinations={destinations}
+                accounts={accounts}
+                onUpdateMetadata={updateMetadata}
+                onSavePreset={saveMetadataPreset}
+                onLoadPreset={loadMetadataPreset}
+                onDeletePreset={deleteMetadataPreset}
+                onSelectThumbnail={selectThumbnailImage}
+                onSyncMetadataNow={syncMetadataNow}
+                onSearchTwitchCategories={searchTwitchCategories}
+                onUpdateDestination={updateDestination}
+              />
+            )}
 
-          {activeTab === 'analytics' && (
-            <AnalyticsView
-              sessionHistory={sessionHistory}
-              telemetry={telemetry}
-              onClearHistory={clearSessionHistory}
-            />
-          )}
+            {activeTab === 'integrations' && (
+              <IntegrationsView
+                accounts={accounts}
+                oauthCredentials={oauthCredentials}
+                destinations={destinations}
+                onStartOAuth={startOAuthHandshake}
+                onOpenConnectWizard={(provider) => setConnectWizard({ open: true, provider })}
+                onDisconnectOAuth={disconnectOAuthAccount}
+                onRefreshOAuth={refreshOAuthToken}
+                onUpdateCredentials={updateOAuthCredentials}
+                onUpdateDestination={updateDestination}
+                onAddCustomDestination={addCustomDestination}
+                onRemoveDestination={removeDestination}
+              />
+            )}
 
-          {activeTab === 'settings' && (
-            <SettingsView
-              settings={settings}
-              health={systemHealth}
-              commandPreview={commandPreview}
-              onUpdateSettings={updateSettings}
-              onSelectBrbMedia={selectBrbMediaFile}
-              onExportConfig={exportConfigBundle}
-              onImportConfig={importConfigBundle}
-              onRequestExitApp={() => setExitModalOpen(true)}
-            />
-          )}
-        </main>
-      </div>
+            {activeTab === 'analytics' && (
+              <AnalyticsView
+                sessionHistory={sessionHistory}
+                telemetry={telemetry}
+                health={systemHealth}
+                onClearHistory={clearSessionHistory}
+              />
+            )}
+
+            {activeTab === 'settings' && (
+              <SettingsView
+                settings={settings}
+                health={systemHealth}
+                commandPreview={commandPreview}
+                uiPreferences={uiPreferences}
+                destinations={destinations}
+                layoutProfiles={layoutProfiles}
+                onUpdateSettings={updateSettings}
+                onUpdateUiPreferences={updateUiPreferences}
+                onUpdateDestination={updateDestination}
+                onSelectBrbMedia={selectBrbMediaFile}
+                onExportConfig={exportConfigBundle}
+                onImportConfig={importConfigBundle}
+                onRequestExitApp={() => setExitModalOpen(true)}
+              />
+            )}
+          </main>
+        </div>
 
       {/* Market-Ready Exit / Quit Studio Confirmation Modal */}
       {exitModalOpen && (
@@ -556,7 +587,8 @@ export const App: React.FC = () => {
         onCancelPostStreamPower={cancelPostStreamPowerAction}
         onExecutePostStreamPowerNow={executePowerActionNow}
       />
-    </div>
+      </div>
+    </I18nProvider>
   );
 };
 

@@ -3,6 +3,11 @@ import { StudioToastItem } from '../components/StudioToast';
 import { normalizeThumbnailDataUrl } from '../lib/thumbnail';
 import { createScheduleLog, normalizeScheduleConfig } from '../../electron/schedulerEngine';
 import {
+  DEFAULT_SMART_QUEUE,
+  DEFAULT_UI_PREFERENCES,
+  mediaItemToLibraryAsset,
+} from '../../electron/queueEngine';
+import {
   AudioLevelsPayload,
   BroadcastMetadata,
   BroadcastSessionRecord,
@@ -12,6 +17,7 @@ import {
   ControlRoomTab,
   DestinationStatus,
   GlobalEngineSettings,
+  LibraryAsset,
   LogEntry,
   MediaItem,
   MetadataPreset,
@@ -26,12 +32,14 @@ import {
   ScheduleConfig,
   ScheduledBroadcastSlot,
   SceneLayoutProfile,
+  SmartQueueState,
   StartBroadcastResponse,
   StreamDestination,
   StudioNavTab,
   SystemHealthInfo,
   TelemetrySnapshot,
   TwitchCategoryOption,
+  UiPreferences,
   UnifiedChatMessage,
 } from '../types/ipc';
 
@@ -422,6 +430,14 @@ export function useStreamerTelemetry() {
   const [sessionHistory, setSessionHistoryState] = useState<BroadcastSessionRecord[]>([]);
   const [settings, setSettingsState] = useState<GlobalEngineSettings>(INITIAL_SETTINGS);
 
+  const [uiPreferences, setUiPreferencesState] = useState<UiPreferences>(DEFAULT_UI_PREFERENCES);
+  const [library, setLibraryState] = useState<LibraryAsset[]>([]);
+  const [smartQueue, setSmartQueueState] = useState<SmartQueueState>(DEFAULT_SMART_QUEUE);
+  const libraryRef = useRef<LibraryAsset[]>([]);
+  useEffect(() => {
+    libraryRef.current = library;
+  }, [library]);
+
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot>(INITIAL_TELEMETRY);
   const [previewFrame, setPreviewFrame] = useState<PreviewFramePayload | null>(null);
   const [audioLevels, setAudioLevels] = useState<AudioLevelsPayload | null>(null);
@@ -536,6 +552,9 @@ export function useStreamerTelemetry() {
     if (state.activeLayoutProfileId) {
       setActiveLayoutProfileId(state.activeLayoutProfileId);
     }
+    if (state.uiPreferences) setUiPreferencesState(state.uiPreferences);
+    if (state.library) setLibraryState(state.library);
+    if (state.smartQueue) setSmartQueueState(state.smartQueue);
     hydratedRef.current = true;
   }, []);
 
@@ -561,6 +580,12 @@ export function useStreamerTelemetry() {
         });
       });
       const unsubScheduleTick = api.onScheduleTick((sched) => setSchedule(sched));
+      const unsubQueue = api.onQueueUpdated
+        ? api.onQueueUpdated((payload) => {
+            setSmartQueueState(payload.smartQueue);
+            setLibraryState(payload.library);
+          })
+        : () => {};
       const handleAccountUpdate = (updatedAccs: Record<OAuthProvider, ConnectedAccount>) => {
         setAccountsState(updatedAccs);
         const yt = updatedAccs.youtube;
@@ -610,6 +635,7 @@ export function useStreamerTelemetry() {
         unsubTelemetry();
         unsubLog();
         unsubScheduleTick();
+        unsubQueue();
         unsubOAuth();
         unsubAuthState();
         unsubPreviewFrame();
@@ -678,6 +704,15 @@ export function useStreamerTelemetry() {
     sse.addEventListener('schedule', (e: MessageEvent) => {
       try {
         setSchedule(JSON.parse(e.data));
+      } catch {
+        // Ignore
+      }
+    });
+    sse.addEventListener('queue', (e: MessageEvent) => {
+      try {
+        const payload = JSON.parse(e.data) as { smartQueue: SmartQueueState; library: LibraryAsset[] };
+        setSmartQueueState(payload.smartQueue);
+        setLibraryState(payload.library);
       } catch {
         // Ignore
       }
@@ -1054,6 +1089,95 @@ export function useStreamerTelemetry() {
       }
     }
   }, []);
+
+  // --- Localization, Media Library & Smart Queue ---
+  const updateUiPreferences = useCallback(
+    (patch: Partial<UiPreferences>) => {
+      setUiPreferencesState((prev) => {
+        const next = { ...prev, ...patch };
+        persistState({ uiPreferences: next });
+        return next;
+      });
+    },
+    [persistState]
+  );
+
+  const updateSmartQueue = useCallback(
+    (next: SmartQueueState) => {
+      setSmartQueueState(next);
+      persistState({ smartQueue: next });
+    },
+    [persistState]
+  );
+
+  const updateLibrary = useCallback(
+    (next: LibraryAsset[]) => {
+      setLibraryState(next);
+      persistState({ library: next });
+    },
+    [persistState]
+  );
+
+  /** Probes dropped/selected files and adds them to the persistent media library. Returns the new assets. */
+  const ingestFilesToLibrary = useCallback(
+    async (fileList: FileList | File[]): Promise<LibraryAsset[]> => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return [];
+      setIsProbing(true);
+      try {
+        const api = window.streamerAPI;
+        let probed: MediaItem[] = [];
+
+        if (api) {
+          const paths: string[] = [];
+          for (const file of files) {
+            const resolved = api.getFilePathForDroppedFile
+              ? api.getFilePathForDroppedFile(file)
+              : (file as any).path || '';
+            if (resolved) paths.push(resolved);
+          }
+          if (paths.length > 0) probed = await api.probeFiles(paths);
+        } else {
+          for (const file of files) {
+            const query = new URLSearchParams({
+              name: file.name,
+              size: String(file.size || 0),
+              path: (file as any).path || '',
+            });
+            const resp = await fetch(`/api/media/upload?${query.toString()}`, {
+              method: 'POST',
+              body: file,
+            });
+            if (resp.ok) probed.push(await resp.json());
+          }
+        }
+
+        const valid = probed.filter((m) => !m.error);
+        if (valid.length === 0) {
+          if (probed[0]?.error) setLastError(`Could not read "${probed[0].name}": ${probed[0].error}`);
+          return [];
+        }
+
+        const known = new Set(libraryRef.current.map((a) => a.path));
+        const created: LibraryAsset[] = valid
+          .filter((m) => !known.has(m.path))
+          .map((item) => mediaItemToLibraryAsset(item));
+        if (created.length > 0) {
+          const next = [...libraryRef.current, ...created];
+          libraryRef.current = next;
+          setLibraryState(next);
+          persistState({ library: next });
+        }
+        return created;
+      } catch (err: any) {
+        setLastError(err?.message || 'Failed to add video(s) to the media library.');
+        return [];
+      } finally {
+        setIsProbing(false);
+      }
+    },
+    [persistState]
+  );
 
   // --- Metadata & Preset Actions ---
   const updateMetadata = useCallback(
@@ -1860,6 +1984,13 @@ export function useStreamerTelemetry() {
     removeDestination,
     configureSchedule,
     runScheduledSlotNow,
+    uiPreferences,
+    updateUiPreferences,
+    library,
+    updateLibrary,
+    ingestFilesToLibrary,
+    smartQueue,
+    updateSmartQueue,
     updateMetadata,
     saveMetadataPreset,
     loadMetadataPreset,

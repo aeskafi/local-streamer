@@ -7,6 +7,7 @@ import {
   ConnectedAccount,
   ElectronBridgeAPI,
   GlobalEngineSettings,
+  LibraryAsset,
   LogEntry,
   OAuthProvider,
   PersistedAppState,
@@ -15,6 +16,7 @@ import {
   PreviewFramePayload,
   SceneLayoutProfile,
   ScheduleConfig,
+  SmartQueueState,
   StartBroadcastPayload,
   StreamDestination,
   TelemetrySnapshot,
@@ -117,6 +119,16 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
     return () => ipcRenderer.removeListener('schedule:tick', handler);
   },
 
+  onQueueUpdated: (
+    callback: (payload: { smartQueue: SmartQueueState; library: LibraryAsset[] }) => void
+  ) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { smartQueue: SmartQueueState; library: LibraryAsset[] }
+    ) => callback(payload);
+    ipcRenderer.on('queue:updated', handler);
+    return () => ipcRenderer.removeListener('queue:updated', handler);
+  },
   onScheduleTriggered: (callback: () => void) => {
     const handler = () => callback();
     ipcRenderer.on('schedule:triggered', handler);

@@ -9,6 +9,7 @@ import {
   Edit3,
   Film,
   Layers,
+  ListOrdered,
   Play,
   Plus,
   Power,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   BroadcastMetadata,
+  LibraryAsset,
   MediaItem,
   MetadataPreset,
   PlaylistMode,
@@ -31,8 +33,10 @@ import {
   ScheduledBroadcastSlot,
   ScheduleEndAction,
   ScheduleRecurrence,
+  SmartQueueState,
   StreamDestination,
   TelemetrySnapshot,
+  UiPreferences,
 } from '../types/ipc';
 import {
   computeNextOccurrenceIso,
@@ -40,6 +44,9 @@ import {
   detectScheduleConflicts,
   validateSlotReadiness,
 } from '../../electron/schedulerEngine';
+import { useI18n } from '../i18n';
+import { SmartQueuePanel } from '../components/scheduler/SmartQueuePanel';
+import { ContentCalendarPanel } from '../components/scheduler/ContentCalendarPanel';
 
 interface SchedulerViewProps {
   schedule: ScheduleConfig;
@@ -51,8 +58,15 @@ interface SchedulerViewProps {
   metadata: BroadcastMetadata;
   metadataPresets: MetadataPreset[];
   telemetry: TelemetrySnapshot;
+  smartQueue: SmartQueueState;
+  library: LibraryAsset[];
+  uiPreferences: UiPreferences;
   onConfigureSchedule: (schedule: ScheduleConfig) => void;
   onRunSlotNow: (slot: ScheduledBroadcastSlot) => void;
+  onUpdateSmartQueue: (next: SmartQueueState) => void;
+  onUpdateLibrary: (next: LibraryAsset[]) => void;
+  onIngestFilesToLibrary: (files: FileList | File[]) => Promise<LibraryAsset[]>;
+  onUpdateUiPreferences: (patch: Partial<UiPreferences>) => void;
   onOpenMediaQueue?: () => void;
 }
 
@@ -107,10 +121,19 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
   metadata,
   metadataPresets,
   telemetry,
+  smartQueue,
+  library,
+  uiPreferences,
   onConfigureSchedule,
   onRunSlotNow,
+  onUpdateSmartQueue,
+  onUpdateLibrary,
+  onIngestFilesToLibrary,
+  onUpdateUiPreferences,
   onOpenMediaQueue,
 }) => {
+  const { t } = useI18n();
+  const [schedulerTab, setSchedulerTab] = useState<'smart-queue' | 'calendar' | 'advanced'>('smart-queue');
   const slots: ScheduledBroadcastSlot[] = useMemo(
     () => (Array.isArray(schedule.slots) ? schedule.slots : []),
     [schedule.slots]
@@ -440,67 +463,153 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
     );
   };
 
-  const armedCount = slots.filter((s) => s.enabled).length + (schedule.enabled ? 1 : 0);
+  const armedCount =
+    slots.filter((s) => s.enabled).length +
+    (schedule.enabled ? 1 : 0) +
+    (smartQueue.entries || []).filter((e) => e.status === 'queued').length;
 
   return (
     <div className="h-full overflow-y-auto px-[32px] py-[24px] space-y-6 yt-canvas font-sans">
       {/* =====================================================================
-          TOP HEADER: Broadcast Playout & Automation Studio
+          TOP HEADER: Broadcast Playout & Automation Studio + Sub-Tabs
           ===================================================================== */}
-      <div className="border-b border-[var(--yt-border)] pb-4 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <CalendarClock className="w-5 h-5 text-[#3EA6FF]" />
-            <h1 className="yt-title-page">
-              Broadcast Playout Scheduler &amp; 24/7 Stream Automation
-            </h1>
-            {armedCount > 0 ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-semibold text-emerald-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                {armedCount} Armed {armedCount === 1 ? 'Schedule' : 'Schedules'}
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[11px] font-medium text-zinc-400">
-                Standby
-              </span>
-            )}
+      <div className="border-b border-[var(--yt-border)]">
+        <div className="pb-4 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <CalendarClock className="w-5 h-5 text-[#3EA6FF]" />
+              <h1 className="yt-title-page">{t('nav.schedule')}</h1>
+              {armedCount > 0 ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-semibold text-emerald-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  {armedCount} Armed
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[11px] font-medium text-zinc-400">
+                  Standby
+                </span>
+              )}
+            </div>
+            <p className="yt-text-secondary mt-1">{t('queue.subtitle')}</p>
           </div>
-          <p className="yt-text-secondary mt-1">
-            Automate one-time and recurring broadcasts with per-slot Scene Layouts (16:9 / 9:16),
-            destination targets, BRB Starting Soon lead-in, and auto-stop timers.
-          </p>
+
+          {/* Preset Slot Templates & New Slot CTA */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSchedulerTab('advanced');
+                openNewSlotComposer('daily-show');
+              }}
+              className="yt-btn-secondary !text-xs flex items-center gap-1.5"
+              title="Create a recurring daily 16:9 show"
+            >
+              <Repeat className="w-3.5 h-3.5 text-[#3EA6FF]" />
+              <span>+ Daily Show</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSchedulerTab('advanced');
+                openNewSlotComposer('vertical-drop');
+              }}
+              className="yt-btn-secondary !text-xs flex items-center gap-1.5"
+              title="Create a 9:16 vertical Instagram Live scheduled slot"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#E1306C]" />
+              <span>+ 9:16 Mobile Slot</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSchedulerTab('advanced');
+                openNewSlotComposer();
+              }}
+              className="yt-btn-primary bg-[#3EA6FF] hover:bg-[#3EA6FF]/90 text-[#0D0D0D] !text-xs font-semibold flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Schedule Broadcast Slot</span>
+            </button>
+          </div>
         </div>
 
-        {/* Preset Slot Templates & New Slot CTA */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Contextual Horizontal Sub-Tabs (48px height, 2px active bar) */}
+        <div className="flex items-center gap-1 -mb-px">
           <button
             type="button"
-            onClick={() => openNewSlotComposer('daily-show')}
-            className="yt-btn-secondary !text-xs flex items-center gap-1.5"
-            title="Create a recurring daily 16:9 show"
+            onClick={() => setSchedulerTab('smart-queue')}
+            className={`h-[48px] px-[16px] text-[13px] font-semibold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+              schedulerTab === 'smart-queue'
+                ? 'border-[#3EA6FF] text-[#3EA6FF]'
+                : 'border-transparent text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
+            }`}
           >
-            <Repeat className="w-3.5 h-3.5 text-[#3EA6FF]" />
-            <span>+ Daily Show</span>
+            <ListOrdered className="w-4 h-4" />
+            <span>{t('sched.tab.queue')}</span>
+            <span className="px-1.5 py-0.2 rounded-full bg-[#3EA6FF]/15 text-[#3EA6FF] text-[11px] font-mono">
+              {(smartQueue.entries || []).filter((e) => e.status === 'queued').length}
+            </span>
           </button>
+
           <button
             type="button"
-            onClick={() => openNewSlotComposer('vertical-drop')}
-            className="yt-btn-secondary !text-xs flex items-center gap-1.5"
-            title="Create a 9:16 vertical Instagram Live scheduled slot"
+            onClick={() => setSchedulerTab('calendar')}
+            className={`h-[48px] px-[16px] text-[13px] font-semibold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+              schedulerTab === 'calendar'
+                ? 'border-[#3EA6FF] text-[#3EA6FF]'
+                : 'border-transparent text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
+            }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#E1306C]" />
-            <span>+ 9:16 Mobile Slot</span>
+            <Calendar className="w-4 h-4" />
+            <span>{t('sched.tab.calendar')}</span>
+            <span className="px-1.5 py-0.2 rounded-full bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] text-[var(--yt-text-secondary)] text-[10px] uppercase">
+              {uiPreferences.calendarSystem}
+            </span>
           </button>
+
           <button
             type="button"
-            onClick={() => openNewSlotComposer()}
-            className="yt-btn-primary bg-[#3EA6FF] hover:bg-[#3EA6FF]/90 text-[#0D0D0D] !text-xs font-semibold flex items-center gap-1.5"
+            onClick={() => setSchedulerTab('advanced')}
+            className={`h-[48px] px-[16px] text-[13px] font-semibold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+              schedulerTab === 'advanced'
+                ? 'border-[#3EA6FF] text-[#3EA6FF]'
+                : 'border-transparent text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
+            }`}
           >
-            <Plus className="w-4 h-4" />
-            <span>Schedule Broadcast Slot</span>
+            <Clock className="w-4 h-4" />
+            <span>{t('sched.tab.slots')}</span>
+            <span className="px-1.5 py-0.2 rounded-full bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] text-[var(--yt-text-secondary)] text-[11px] font-mono">
+              {slots.length}
+            </span>
           </button>
         </div>
       </div>
+
+      {/* TAB 1: BUFFER-INSPIRED SMART TIME-SLOT QUEUE & MEDIA LIBRARY */}
+      {schedulerTab === 'smart-queue' && (
+        <SmartQueuePanel
+          queue={smartQueue}
+          library={library}
+          onChangeQueue={onUpdateSmartQueue}
+          onChangeLibrary={onUpdateLibrary}
+          onIngestFiles={onIngestFilesToLibrary}
+        />
+      )}
+
+      {/* TAB 2: NOVINHUB / BEEHUB DUAL JALALI & GREGORIAN MONTHLY CONTENT CALENDAR */}
+      {schedulerTab === 'calendar' && (
+        <ContentCalendarPanel
+          queue={smartQueue}
+          library={library}
+          oneOffSlots={slots}
+          onChangeQueue={onUpdateSmartQueue}
+          onChangeCalendarSystem={(system) => onUpdateUiPreferences({ calendarSystem: system })}
+        />
+      )}
+
+      {/* TAB 3: ONE-OFF & ADVANCED RECURRING BROADCAST SLOTS */}
+      {schedulerTab === 'advanced' && (
+        <>
 
       {/* =====================================================================
           CONFLICT DETECTION BANNER (If overlapping slots exist)
@@ -1011,6 +1120,8 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* =====================================================================
           SLOT COMPOSER MODAL (Create / Edit Scheduled Broadcast Slot)

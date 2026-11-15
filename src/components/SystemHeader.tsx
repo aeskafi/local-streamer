@@ -34,6 +34,7 @@ import {
   TelemetrySnapshot,
 } from '../types/ipc';
 import type { UiTheme } from '../hooks/useStreamerTelemetry';
+import { useI18n } from '../i18n';
 
 interface SystemHeaderProps {
   theme: UiTheme;
@@ -54,6 +55,7 @@ interface SystemHeaderProps {
   onSearchQueryChange?: (q: string) => void;
   onRequestExitApp?: () => void;
   onOpenShortcutsModal?: () => void;
+  onToggleLocale?: () => void;
 }
 
 export const SystemHeader: React.FC<SystemHeaderProps> = ({
@@ -75,7 +77,9 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
   onSearchQueryChange,
   onRequestExitApp,
   onOpenShortcutsModal,
+  onToggleLocale,
 }) => {
+  const { t, n, locale } = useI18n();
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [helpMenuOpen, setHelpMenuOpen] = useState(false);
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
@@ -171,12 +175,12 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
 
         <div
           onClick={() => onNavigateTab?.('studio', 'stream-details')}
-          className="flex items-center gap-2 cursor-pointer pl-1 pr-2 py-1 rounded"
+          className="flex items-center gap-2 cursor-pointer ps-1 pe-2 py-1 rounded"
           title="YouTube Studio Live Control Room"
         >
           {/* YouTube Studio Play Hexagon / Badge Icon */}
           <div className="w-7 h-5 rounded-[5px] bg-[#FF0000] flex items-center justify-center text-white shadow-xs shrink-0">
-            <Play className="w-3 h-3 fill-current ml-0.5" />
+            <Play className="w-3 h-3 fill-current ms-0.5" />
           </div>
           <div className="flex items-center gap-1.5">
             <span className="font-semibold tracking-tight text-[18px] leading-[22px] text-[var(--yt-text-primary)]">
@@ -194,19 +198,19 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
           ===================================================================== */}
       <div className="flex-1 max-w-[520px] relative mx-2">
         <div className="relative flex items-center w-full">
-          <Search className="w-[18px] h-[18px] text-[var(--yt-text-secondary)] absolute left-3.5 pointer-events-none" />
+          <Search className="w-[18px] h-[18px] text-[var(--yt-text-secondary)] absolute start-3.5 pointer-events-none" />
           <input
             type="text"
             value={effectiveSearch}
             onChange={(e) => setEffectiveSearch(e.target.value)}
-            placeholder="Search across your studio"
-            className="w-full h-[38px] pl-10 pr-8 rounded-[8px] bg-[var(--yt-bg-input)] border border-[var(--yt-border)] text-[13px] text-[var(--yt-text-primary)] placeholder:text-[var(--yt-text-secondary)] focus:outline-none focus:border-[#3EA6FF] transition-colors"
+            placeholder={t('header.searchPlaceholder')}
+            className="w-full h-[38px] ps-10 pe-8 rounded-[8px] bg-[var(--yt-bg-input)] border border-[var(--yt-border)] text-[13px] text-[var(--yt-text-primary)] placeholder:text-[var(--yt-text-secondary)] focus:outline-none focus:border-[#3EA6FF] transition-colors"
           />
           {effectiveSearch && (
             <button
               type="button"
               onClick={() => setEffectiveSearch('')}
-              className="absolute right-2.5 text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)] cursor-pointer"
+              className="absolute end-2.5 text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)] cursor-pointer"
               title="Clear search"
             >
               <X className="w-4 h-4" />
@@ -216,7 +220,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
 
         {/* Instant Search Results Popover */}
         {effectiveSearch.trim().length > 0 && (
-          <div className="absolute left-0 right-0 top-[44px] rounded-[8px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl py-2 z-50">
+          <div className="absolute start-0 end-0 top-[44px] rounded-[8px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl py-2 z-50">
             <div className="px-3 py-1 text-[11px] font-medium uppercase text-[var(--yt-text-secondary)]">
               Content Queue Matches ({matchingVideos.length})
             </div>
@@ -233,12 +237,12 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                     onNavigateTab?.('studio', 'media-queue');
                     setEffectiveSearch('');
                   }}
-                  className="w-full px-3 py-2 text-left flex items-center justify-between yt-row-hover cursor-pointer"
+                  className="w-full px-3 py-2 text-start flex items-center justify-between yt-row-hover cursor-pointer"
                 >
                   <span className="text-[13px] text-[var(--yt-text-primary)] truncate">
                     {v.name}
                   </span>
-                  <span className="text-[12px] text-[var(--yt-text-secondary)] font-mono ml-2 shrink-0">
+                  <span className="text-[12px] text-[var(--yt-text-secondary)] font-mono ms-2 shrink-0">
                     {v.width}×{v.height}
                   </span>
                 </button>
@@ -292,14 +296,16 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
           >
             <CalendarClock className="w-3.5 h-3.5 text-emerald-400" />
             <span className="font-mono">
-              NEXT:{' '}
-              {[
-                Math.floor(schedule.remainingSec / 3600),
-                Math.floor((schedule.remainingSec % 3600) / 60),
-                schedule.remainingSec % 60,
-              ]
-                .map((v) => String(v).padStart(2, '0'))
-                .join(':')}
+              {t('header.next')}:{' '}
+              {n(
+                [
+                  Math.floor(schedule.remainingSec / 3600),
+                  Math.floor((schedule.remainingSec % 3600) / 60),
+                  schedule.remainingSec % 60,
+                ]
+                  .map((v) => String(v).padStart(2, '0'))
+                  .join(':')
+              )}
             </span>
           </div>
         )}
@@ -330,6 +336,19 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
           <span>{broadcastStateLabel}</span>
         </div>
 
+        {/* Language switch (English <-> Persian, flips LTR/RTL) */}
+        {onToggleLocale && (
+          <button
+            type="button"
+            onClick={onToggleLocale}
+            className="h-[32px] px-3 rounded-full border border-[var(--yt-border)] bg-[var(--yt-bg-canvas)] hover:bg-[var(--yt-row-hover)] text-[12px] font-semibold text-[var(--yt-text-primary)] cursor-pointer transition"
+            title={t('header.language')}
+            aria-label={t('header.language')}
+          >
+            {locale === 'fa' ? 'EN' : 'فا'}
+          </button>
+        )}
+
         {/* YouTube Studio "Create" Pill Button (height: 36px, border-radius: 18px, padding: 0 16px) */}
         <div className="relative">
           <button
@@ -339,13 +358,13 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
             title="Create or Upload Media"
           >
             <Video className="w-[18px] h-[18px] text-[#FF0000]" />
-            <span>Create</span>
+            <span>{t('header.create')}</span>
           </button>
 
           {createMenuOpen && (
             <div
               onMouseLeave={() => setCreateMenuOpen(false)}
-              className="absolute right-0 top-[44px] w-56 rounded-[8px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl py-1.5 z-50"
+              className="absolute end-0 top-[44px] w-56 rounded-[8px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl py-1.5 z-50"
             >
               <button
                 type="button"
@@ -357,7 +376,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                     onNavigateTab?.('studio', 'media-queue');
                   }
                 }}
-                className="w-full px-4 py-2.5 text-left flex items-center gap-3 yt-row-hover cursor-pointer"
+                className="w-full px-4 py-2.5 text-start flex items-center gap-3 yt-row-hover cursor-pointer"
               >
                 <Upload className="w-4 h-4 text-[var(--yt-text-secondary)]" />
                 <div>
@@ -380,7 +399,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                     onNavigateTab?.('studio', 'stream-details');
                   }
                 }}
-                className="w-full px-4 py-2.5 text-left flex items-center gap-3 yt-row-hover cursor-pointer"
+                className="w-full px-4 py-2.5 text-start flex items-center gap-3 yt-row-hover cursor-pointer"
               >
                 <Radio className="w-4 h-4 text-[#FF0000]" />
                 <div>
@@ -399,7 +418,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                   setCreateMenuOpen(false);
                   onNavigateTab?.('scheduler');
                 }}
-                className="w-full px-4 py-2.5 text-left flex items-center gap-3 yt-row-hover cursor-pointer"
+                className="w-full px-4 py-2.5 text-start flex items-center gap-3 yt-row-hover cursor-pointer"
               >
                 <CalendarClock className="w-4 h-4 text-[#3EA6FF]" />
                 <div>
@@ -423,7 +442,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
             className="h-[36px] px-4 rounded-[18px] bg-[#CC0000] hover:bg-[#FF0000] text-white text-[14px] font-medium flex items-center gap-2 transition cursor-pointer shadow-xs"
           >
             <Square className="w-3.5 h-3.5 fill-current" />
-            <span>End Stream</span>
+            <span>{t('header.endStream')}</span>
           </button>
         ) : (
           <button
@@ -445,7 +464,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
             ) : (
               <>
                 <Radio className="w-4 h-4" />
-                <span>Go Live</span>
+                <span>{t('header.goLive')}</span>
               </>
             )}
           </button>
@@ -469,7 +488,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
           {helpMenuOpen && (
             <div
               onMouseLeave={() => setHelpMenuOpen(false)}
-              className="absolute right-0 top-[44px] w-72 rounded-[8px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl p-4 z-50 space-y-2.5"
+              className="absolute end-0 top-[44px] w-72 rounded-[8px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl p-4 z-50 space-y-2.5"
             >
               <div className="text-[14px] font-medium text-[var(--yt-text-primary)]">
                 System &amp; FFmpeg Engine Status
@@ -508,7 +527,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                     setHelpMenuOpen(false);
                     onOpenShortcutsModal?.();
                   }}
-                  className="w-full px-2.5 py-1.5 rounded text-left text-[12px] text-[var(--yt-text-primary)] yt-row-hover flex items-center justify-between cursor-pointer"
+                  className="w-full px-2.5 py-1.5 rounded text-start text-[12px] text-[var(--yt-text-primary)] yt-row-hover flex items-center justify-between cursor-pointer"
                 >
                   <span className="flex items-center gap-2">
                     <Keyboard className="w-3.5 h-3.5 text-[#3EA6FF]" />
@@ -536,14 +555,14 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
           >
             <Bell className="w-5 h-5" />
             {isLive && (
-              <span className="w-2 h-2 rounded-full bg-[#FF0000] absolute top-2 right-2" />
+              <span className="w-2 h-2 rounded-full bg-[#FF0000] absolute top-2 end-2" />
             )}
           </button>
 
           {notifMenuOpen && (
             <div
               onMouseLeave={() => setNotifMenuOpen(false)}
-              className="absolute right-0 top-[44px] w-72 rounded-[8px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl p-4 z-50 space-y-2"
+              className="absolute end-0 top-[44px] w-72 rounded-[8px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl p-4 z-50 space-y-2"
             >
               <div className="text-[14px] font-medium text-[var(--yt-text-primary)]">
                 Studio Activity
@@ -578,7 +597,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
         </button>
 
         {/* User Avatar (32x32px circle with profile menu popover) */}
-        <div className="relative ml-1">
+        <div className="relative ms-1">
           <button
             type="button"
             onClick={() => {
@@ -609,7 +628,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
           {profileMenuOpen && (
             <div
               onMouseLeave={() => setProfileMenuOpen(false)}
-              className="absolute right-0 top-[44px] w-72 rounded-[8px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl py-3 z-50"
+              className="absolute end-0 top-[44px] w-72 rounded-[8px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl py-3 z-50"
             >
               <div className="px-4 pb-3 border-b border-[var(--yt-border)] flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full overflow-hidden border border-[var(--yt-border)] flex items-center justify-center bg-[var(--yt-bg-canvas)] shrink-0">
@@ -642,7 +661,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                     setProfileMenuOpen(false);
                     onOpenChannelSettings?.();
                   }}
-                  className="w-full px-4 py-2 text-left text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center gap-2.5 cursor-pointer"
+                  className="w-full px-4 py-2 text-start text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center gap-2.5 cursor-pointer"
                 >
                   <Youtube className="w-4 h-4 text-[#FF0000]" />
                   <span>Switch or Connect Channel (30s)</span>
@@ -653,7 +672,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                     setProfileMenuOpen(false);
                     onNavigateTab?.('integrations');
                   }}
-                  className="w-full px-4 py-2 text-left text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center gap-2.5 cursor-pointer"
+                  className="w-full px-4 py-2 text-start text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center gap-2.5 cursor-pointer"
                 >
                   <Tv className="w-4 h-4 text-[#3EA6FF]" />
                   <span>OAuth Vault &amp; Stream Keys</span>
@@ -664,7 +683,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                     setProfileMenuOpen(false);
                     onToggleTheme();
                   }}
-                  className="w-full px-4 py-2 text-left text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center gap-2.5 cursor-pointer"
+                  className="w-full px-4 py-2 text-start text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center gap-2.5 cursor-pointer"
                 >
                   {theme === 'dark' ? (
                     <Sun className="w-4 h-4 text-[var(--yt-text-secondary)]" />
@@ -679,7 +698,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                     setProfileMenuOpen(false);
                     handleToggleFullscreen();
                   }}
-                  className="w-full px-4 py-2 text-left text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center justify-between cursor-pointer"
+                  className="w-full px-4 py-2 text-start text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center justify-between cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5">
                     {isFullScreen ? (
@@ -697,7 +716,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                     setProfileMenuOpen(false);
                     onOpenShortcutsModal?.();
                   }}
-                  className="w-full px-4 py-2 text-left text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center justify-between cursor-pointer"
+                  className="w-full px-4 py-2 text-start text-[13px] text-[var(--yt-text-primary)] yt-row-hover flex items-center justify-between cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5">
                     <Keyboard className="w-4 h-4 text-[var(--yt-text-secondary)]" />
@@ -715,7 +734,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                     setProfileMenuOpen(false);
                     onRequestExitApp?.();
                   }}
-                  className="w-full px-4 py-2.5 text-left text-[13px] font-medium text-[#FF0000] hover:bg-[#FF0000]/15 flex items-center justify-between cursor-pointer transition-colors"
+                  className="w-full px-4 py-2.5 text-start text-[13px] font-medium text-[#FF0000] hover:bg-[#FF0000]/15 flex items-center justify-between cursor-pointer transition-colors"
                 >
                   <span className="flex items-center gap-2.5">
                     <LogOut className="w-4 h-4 text-[#FF0000]" />

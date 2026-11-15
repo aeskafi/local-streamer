@@ -23,6 +23,7 @@ import {
   normalizeScheduleConfig,
   resolveScheduledLaunchPayload,
 } from './schedulerEngine';
+import { processQueueTick } from './queueEngine';
 import {
   BroadcastMetadata,
   BroadcastSessionRecord,
@@ -48,6 +49,7 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 let scheduleInterval: NodeJS.Timeout | null = null;
+let queueInterval: NodeJS.Timeout | null = null;
 let postStreamPowerInterval: NodeJS.Timeout | null = null;
 let postStreamCountdownState: PostStreamCountdownPayload = {
   active: false,
@@ -298,6 +300,59 @@ async function pickThumbnailImage(): Promise<{ path: string; dataUrl: string } |
     path: filePath,
     dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
   };
+}
+
+function startQueueScheduler(): void {
+  if (queueInterval) clearInterval(queueInterval);
+
+  queueInterval = setInterval(() => {
+    const state = stateStore.getState();
+    if (!state.smartQueue) return;
+
+    const snap = ffmpegEngine.getTelemetrySnapshot();
+    const streamIdle = snap.state === 'idle' || snap.state === 'error';
+    const result = processQueueTick(state, Date.now(), streamIdle);
+
+    if (result.changed) {
+      stateStore.updateState({ smartQueue: result.smartQueue, library: result.library });
+      mainWindow?.webContents.send('queue:updated', {
+        smartQueue: result.smartQueue,
+        library: result.library,
+      });
+    }
+
+    const launch = result.launch;
+    if (!launch) return;
+
+    showNativeNotification(
+      `Queue slot: ${launch.slot.label}`,
+      `Starting "${launch.asset.name}" from the Smart Queue.`
+    );
+    mainWindow?.webContents.send('schedule:triggered');
+
+    if (launch.metadataToSync) {
+      stateStore.updateState({ metadata: launch.metadataToSync });
+    }
+
+    const res = ffmpegEngine.startBroadcast(launch.payload);
+
+    // Arm the auto-stop timer for slots with a fixed duration, via the existing schedule config.
+    if (launch.slot.durationMinutes > 0) {
+      const sched = stateStore.getState().schedule;
+      const endMs = Date.now() + launch.slot.durationMinutes * 60_000;
+      const updated = {
+        ...sched,
+        activeSlotId: launch.entry.id,
+        activeSlotTitle: launch.asset.name,
+        activeSlotEndMs: endMs,
+        activeSlotRemainingSec: launch.slot.durationMinutes * 60,
+        endAction: launch.slot.endAction,
+      };
+      stateStore.updateState({ schedule: updated });
+      mainWindow?.webContents.send('schedule:tick', updated);
+    }
+    void res;
+  }, 1000);
 }
 
 function startBackgroundScheduler(): void {
@@ -1115,6 +1170,7 @@ app.whenReady().then(async () => {
   createSystemTray();
   registerIpcHandlers();
   startBackgroundScheduler();
+  startQueueScheduler();
   await createMainWindow();
 
   app.on('activate', () => {
@@ -1129,6 +1185,7 @@ app.whenReady().then(async () => {
 app.on('before-quit', async () => {
   isQuitting = true;
   if (scheduleInterval) clearInterval(scheduleInterval);
+  if (queueInterval) clearInterval(queueInterval);
   if (postStreamPowerInterval) clearInterval(postStreamPowerInterval);
   oauthServer.stopServer();
   await ffmpegEngine.stopBroadcast(false);

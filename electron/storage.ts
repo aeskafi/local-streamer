@@ -12,6 +12,7 @@ import {
   SceneLayoutProfile,
   StreamDestination,
 } from './types';
+import { DEFAULT_SMART_QUEUE, DEFAULT_UI_PREFERENCES } from './queueEngine';
 
 export const DEFAULT_DESTINATIONS: StreamDestination[] = [
   {
@@ -75,6 +76,8 @@ export const DEFAULT_DESTINATIONS: StreamDestination[] = [
     layoutProfileId: 'layout-horizontal-16x9',
   },
 ];
+
+export { DEFAULT_SMART_QUEUE, DEFAULT_UI_PREFERENCES };
 
 export const DEFAULT_LAYOUT_PROFILES: SceneLayoutProfile[] = [
   {
@@ -537,6 +540,19 @@ export class LocalStateStore {
           : DEFAULT_LAYOUT_PROFILES,
       activeLayoutProfileId: partial.activeLayoutProfileId || 'layout-horizontal-16x9',
       enableSceneCompositor: partial.enableSceneCompositor ?? true,
+      uiPreferences: {
+        ...DEFAULT_UI_PREFERENCES,
+        ...(partial.uiPreferences || {}),
+      },
+      library: Array.isArray(partial.library) ? partial.library : [],
+      smartQueue: {
+        ...DEFAULT_SMART_QUEUE,
+        ...(partial.smartQueue || {}),
+        slots: Array.isArray(partial.smartQueue?.slots)
+          ? partial.smartQueue!.slots
+          : DEFAULT_SMART_QUEUE.slots.map((s) => ({ ...s })),
+        entries: Array.isArray(partial.smartQueue?.entries) ? partial.smartQueue!.entries : [],
+      },
     };
   }
 

@@ -2,7 +2,7 @@
 
 <div align="center">
 
-**A standalone, 100% local, cross-platform desktop broadcast studio engineered with the YouTube Studio production design system for streaming pre-recorded video files directly to multiple live RTMP/RTMPS destinations (YouTube Live, Twitch, Kick, Instagram Live 9:16, Steam Store Broadcast, and Custom RTMP) simultaneously—complete with a 24/7 Broadcast Playout Scheduler, interactive 16:9 & 9:16 Scene & Layout Designer with real-time live stream hot-swap, Multi-Source BRB Intermission Studio, Multi-Platform Live Chat Aggregator & Overlay Compositor, OAuth 2.0 channel authorization, quota-optimized metadata & thumbnail synchronization, zero-CPU `-c:v copy` streaming, live `pipe:3` confidence monitoring, stereo VU metering, and automatic RTMP pipe recovery.**
+**A standalone, 100% local, cross-platform desktop broadcast studio engineered with the YouTube Studio production design system for streaming pre-recorded video files directly to multiple live RTMP/RTMPS destinations (YouTube Live, Twitch, Kick, Instagram Live 9:16, Steam Store Broadcast, and Custom RTMP) simultaneously—complete with a Buffer-inspired Smart Time-Slot Queue & Drag-and-Drop Media Library, NovinHub/beeHUB Bilingual Localization (English LTR & Persian RTL `فارسی`) with a Dual Calendar Engine (Gregorian & Jalali Solar Hijri), 24/7 Broadcast Playout Scheduler, interactive 16:9 & 9:16 Scene & Layout Designer with real-time live stream hot-swap, Multi-Source BRB Intermission Studio, Unified Multi-Platform Live Chat Inbox, OAuth 2.0 channel authorization, quota-optimized metadata & thumbnail synchronization, zero-CPU `-c:v copy` streaming, live `pipe:3` confidence monitoring, stereo VU metering, and automatic RTMP pipe recovery.**
 
 [![Electron](https://img.shields.io/badge/Electron-34.x-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19.0-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -80,10 +80,21 @@ Defined in [`src/index.css`](src/index.css), [`SystemHeader.tsx`](src/components
 
 ---
 
-## Broadcast Playout Scheduler & 24/7 Stream Automation
+## Broadcast Playout Scheduler, Buffer-Inspired Smart Queue & Dual Calendar Engine (Gregorian & Jalali)
 
-Implemented in [`electron/schedulerEngine.ts`](electron/schedulerEngine.ts) and [`src/views/SchedulerView.tsx`](src/views/SchedulerView.tsx):
+Implemented in [`electron/queueEngine.ts`](electron/queueEngine.ts), [`electron/schedulerEngine.ts`](electron/schedulerEngine.ts), [`src/views/SchedulerView.tsx`](src/views/SchedulerView.tsx), [`src/components/scheduler/SmartQueuePanel.tsx`](src/components/scheduler/SmartQueuePanel.tsx), [`src/components/scheduler/ContentCalendarPanel.tsx`](src/components/scheduler/ContentCalendarPanel.tsx), and [`src/lib/calendar/jalali.ts`](src/lib/calendar/jalali.ts):
 
+### 1. Buffer-Inspired Smart Time-Slot Queue & Advanced Media Library ([`SmartQueuePanel.tsx`](src/components/scheduler/SmartQueuePanel.tsx))
+- **Weekly Recurring Time Slots (`QueueSlotTemplate[]`):** Define weekly recurring broadcast slots once (e.g., everyday at `18:00` Prime Time and `21:00` Late Evening) instead of manually picking dates and times for every video.
+- **Drag-and-Drop Auto-Fill Queue (`QueueEntry[]`):** Drop local video files directly into the **Media Library** (automatically probing duration, resolution, codecs, and bitrate via `ffprobe`) and click **Add to next free slot** or drag videos onto any upcoming slot occurrence to schedule, reorder, or swap slots automatically.
+- **Automated 1-Second Queue Playout Loop:** The background scheduler in [`electron/main.ts`](electron/main.ts) and [`electron/viteLocalServerPlugin.ts`](electron/viteLocalServerPlugin.ts) monitors upcoming queue occurrences, launches due videos automatically via `ffmpegEngine.startBroadcast`, tracks `queued` $\rightarrow$ `running` $\rightarrow$ `aired` status, and increments `timesAired` per library asset.
+
+### 2. NovinHub & beeHUB Bilingual Localization (EN / FA) & Dual Calendar Engine ([`ContentCalendarPanel.tsx`](src/components/scheduler/ContentCalendarPanel.tsx))
+- **Dual Gregorian & Jalali (Solar Hijri) Monthly Content Calendar:** Toggle instantaneously between **Gregorian** and **Jalali (`شمسی`)** calendars with accurate 33-year-cycle leap-year calculation (`gregorianToJalali` / `jalaliToGregorian`), localized Persian digits (`۰`–`۹`), and configurable first day of week (`Saturday`, `Sunday`, or `Monday`).
+- **Drag-and-Drop Day Rescheduling:** Drag any queued broadcast chip onto another day cell in the monthly calendar grid to move it into that day's first available time slot.
+- **Full English (`LTR`) & Persian (`RTL`) i18n ([`src/i18n/`](src/i18n/index.tsx)):** Switch language and document direction (`<html lang="fa" dir="rtl">`) on the fly via the top header **`EN / فا`** button or in **Settings $\rightarrow$ Language & Region**, complete with `Vazirmatn` Persian typography and logical CSS layout properties.
+
+### 3. Advanced One-Off & Recurring Broadcast Slots ([`SchedulerView.tsx`](src/views/SchedulerView.tsx))
 - **Multi-Slot Broadcast Calendar & Recurring Playout Queue (`ScheduledBroadcastSlot[]`):**
   - Schedule unlimited broadcast slots with **One-Time (`once`)**, **Every Day (`daily`)**, **Weekdays (`weekdays`, Mon–Fri)**, **Weekends (`weekends`, Sat–Sun)**, or **Weekly Custom Days (`weekly`, Sun–Sat)** recurrence patterns.
   - Recurring slots automatically advance their `startIsoTime` to the next valid occurrence immediately after triggering.
@@ -259,29 +270,25 @@ local-streamer/
 │   ├── platforms/twitch-api.ts      # Twitch Helix channel metadata, category search & stream key discovery
 │   ├── chatAggregator.ts            # Unified Twitch IRC TLS, YouTube LiveChat & Steam chat aggregator bus
 │   ├── ffmpegEngine.ts              # FFmpeg process manager, live layout hot-swap, BRB loop & auto-reconnect
+│   ├── queueEngine.ts               # Buffer-style Smart Time-Slot Queue & Media Library playout engine
 │   ├── schedulerEngine.ts           # Multi-slot playout scheduler, recurrence engine & conflict detector
 │   ├── powerManager.ts              # Cross-platform OS Auto Sleep / Auto Shut Down engine (Linux/Win/macOS)
 │   ├── telemetryParser.ts           # FFmpeg CLI builder, 9:16 filter builder, BRB builder & astats parser
 │   ├── preFlightSync.ts             # Atomic Pre-Flight orchestrator (YouTube, Twitch, Kick, Instagram, Steam)
-│   ├── storage.ts                   # Persistent JSON state, layout profiles, schedule slots & session store
+│   ├── storage.ts                   # Persistent JSON state, layout profiles, smart queue, library & session store
 │   └── main.ts                      # Electron main process, IPC handlers, native dialogs & system tray
 ├── src/
 │   ├── components/
-│   │   ├── SystemHeader.tsx         # 56px YouTube Studio top bar (search, countdown pill, Create, Go Live)
+│   │   ├── SystemHeader.tsx         # 56px YouTube Studio top bar (search, EN/فا toggle, countdown pill, Go Live)
 │   │   ├── StudioSidebar.tsx        # 256px/72px collapsible drawer with 112x112px channel identity card
 │   │   ├── PlaylistManager.tsx      # 72px-row YouTube Studio content table with 100x56px thumbnails
 │   │   ├── ChannelConnectWizardModal.tsx # 3-path guided OAuth 2.0 channel connection modal
 │   │   ├── BottomActionBar.tsx      # Persistent broadcast status bar & confirmation modals
+│   │   ├── scheduler/               # SmartQueuePanel (Buffer queue + Media Library) & ContentCalendarPanel (Jalali/Gregorian)
 │   │   └── hud/                     # LivePreviewCanvas (pipe:3 2fps MJPEG) & AudioVUMeter (stereo dBFS)
-│   ├── views/
-│   │   ├── LiveControlRoomView.tsx  # Main YouTube Studio Live Control Room workspace
-│   │   ├── SchedulerView.tsx        # Multi-slot 24/7 Broadcast Playout Scheduler & Automation studio
-│   │   ├── LayoutDesignerView.tsx   # Interactive 16:9 & 9:16 Scene Layout Designer & Live Chat Overlay studio
-│   │   ├── BroadcastHubView.tsx     # Subtitles & universal metadata preset hub
-│   │   ├── IntegrationsView.tsx     # Stream keys & OAuth 2.0 account vault
-│   │   ├── AnalyticsView.tsx        # 28px KPI cards, throughput charts & 72px-row session audit table
-│   │   └── SettingsView.tsx         # Hardware acceleration, EBU R128 loudnorm & Multi-Source BRB studio
+│   ├── i18n/                        # Bilingual English (LTR) & Persian (RTL) dictionaries and I18nProvider
 │   ├── lib/
+│   │   ├── calendar/                # Dependency-free Jalali (Solar Hijri) <-> Gregorian conversion & monthGrid
 │   │   ├── sceneCompositor.ts       # OffscreenCanvas compositor & zero-GC FrameBufferRingPool
 │   │   └── thumbnail.ts             # Client-side 1280x720 (16:9) JPEG <2MB thumbnail normalizer
 │   └── index.css                    # YouTube Studio Dark/Light design tokens & typography scale

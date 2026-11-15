@@ -2,18 +2,22 @@ import React, { useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
+  Cpu,
   Download,
   Film,
   Filter,
   Globe,
+  HardDrive,
   Trash2,
   X,
 } from 'lucide-react';
-import { BroadcastSessionRecord, TelemetrySnapshot } from '../types/ipc';
+import { BroadcastSessionRecord, SystemHealthInfo, TelemetrySnapshot } from '../types/ipc';
+import { useI18n } from '../i18n';
 
 interface AnalyticsViewProps {
   sessionHistory: BroadcastSessionRecord[];
   telemetry: TelemetrySnapshot;
+  health?: SystemHealthInfo;
   onClearHistory: () => void;
 }
 
@@ -49,10 +53,16 @@ function formatBytesHuman(bytes: number): string {
 export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   sessionHistory,
   telemetry,
+  health,
   onClearHistory,
 }) => {
+  const { t } = useI18n();
   const [subTab, setSubTab] = useState<'overview' | 'content' | 'realtime'>('overview');
   const [filterText, setFilterText] = useState('');
+
+  const cpuPct = Math.min(100, Math.round(health?.cpuUsagePercent || 0));
+  const ramMb = Math.round(health?.memoryUsedMb || 0);
+  const droppedFrames = telemetry.droppedFrames || 0;
 
   const totalSessions = sessionHistory.length;
   const totalSeconds = sessionHistory.reduce((acc, s) => acc + (s.durationSec || 0), 0);
@@ -95,7 +105,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           ===================================================================== */}
       <div className="border-b border-[var(--yt-border)]">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-3">
-          <h1 className="yt-title-page">Channel analytics</h1>
+          <div>
+            <h1 className="yt-title-page">{t('analytics.title')}</h1>
+            <p className="yt-text-secondary mt-0.5">{t('analytics.subtitle')}</p>
+          </div>
 
           <div className="flex items-center gap-2">
             <button
@@ -199,6 +212,83 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* =====================================================================
+          STREAM HEALTH & LOCAL HARDWARE TELEMETRY GAUGES (CPU / RAM / DROPPED FRAMES)
+          ===================================================================== */}
+      <section className="yt-card space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Cpu className="w-4 h-4 text-[#3EA6FF]" />
+            <h2 className="yt-title-section">Local Hardware &amp; Encoder Resource Health</h2>
+          </div>
+          {health && (
+            <span className="text-[11px] font-mono text-[var(--yt-text-secondary)]">
+              Host: {health.platform} ({health.arch}) • FFmpeg {health.ffmpegVersion || 'bundled'}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* CPU Gauge */}
+          <div className="p-4 rounded-[8px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--yt-text-secondary)] flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                <span>{t('analytics.cpuUsage')}</span>
+              </span>
+              <span className="font-mono font-semibold text-[var(--yt-text-primary)]">{cpuPct}%</span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-[var(--yt-bg-surface)] overflow-hidden">
+              <div
+                className={`h-full transition-all ${
+                  cpuPct > 85 ? 'bg-[#CC0000]' : cpuPct > 65 ? 'bg-amber-400' : 'bg-[#2BA640]'
+                }`}
+                style={{ width: `${Math.max(4, cpuPct)}%` }}
+              />
+            </div>
+          </div>
+
+          {/* RAM Gauge */}
+          <div className="p-4 rounded-[8px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--yt-text-secondary)] flex items-center gap-1.5">
+                <HardDrive className="w-3.5 h-3.5 text-[#2BA640]" />
+                <span>{t('analytics.ramUsage')}</span>
+              </span>
+              <span className="font-mono font-semibold text-[var(--yt-text-primary)]">
+                {ramMb} MB
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-[var(--yt-bg-surface)] overflow-hidden">
+              <div
+                className="h-full bg-[#3EA6FF] transition-all"
+                style={{ width: `${Math.min(100, Math.max(6, Math.round((ramMb / 2048) * 100)))}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Dropped Frames / Stability */}
+          <div className="p-4 rounded-[8px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--yt-text-secondary)] flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{t('analytics.droppedFrames')}</span>
+              </span>
+              <span
+                className={`font-mono font-semibold ${
+                  droppedFrames > 0 ? 'text-amber-400' : 'text-emerald-400'
+                }`}
+              >
+                {droppedFrames} frames ({telemetry.fps.toFixed(0)} FPS)
+              </span>
+            </div>
+            <div className="text-[11px] text-[var(--yt-text-secondary)] font-mono">
+              Speed: {telemetry.speed || '1.0x'} • Live Bitrate: {telemetry.bitrateKbps.toFixed(0)} kbps
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* =====================================================================
           THROUGHPUT DISTRIBUTION CARD (24px padding, 8px radius)

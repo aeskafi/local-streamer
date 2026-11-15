@@ -1,22 +1,23 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertOctagon,
+  Calendar,
   Cpu,
   Download,
   Eye,
   Film,
   FolderOpen,
+  Globe,
   Image as ImageIcon,
   Layers,
   LogOut,
   Moon,
-  Palette,
   Power,
-  Radio,
   Settings2,
   Sliders,
-  Sparkles,
+  Smartphone,
   Terminal,
+  Tv,
   Type,
   Upload,
   Volume2,
@@ -29,14 +30,23 @@ import {
   GlobalEngineSettings,
   HardwareAccelMode,
   PostStreamPowerAction,
+  SceneLayoutProfile,
+  StreamDestination,
   SystemHealthInfo,
+  UiPreferences,
 } from '../types/ipc';
+import { useI18n } from '../i18n';
 
 interface SettingsViewProps {
   settings: GlobalEngineSettings;
   health: SystemHealthInfo;
   commandPreview: string;
+  uiPreferences: UiPreferences;
+  destinations: StreamDestination[];
+  layoutProfiles: SceneLayoutProfile[];
   onUpdateSettings: (patch: Partial<GlobalEngineSettings>) => void;
+  onUpdateUiPreferences: (patch: Partial<UiPreferences>) => void;
+  onUpdateDestination?: (id: string, patch: Partial<StreamDestination>) => void;
   onSelectBrbMedia?: (type: 'video' | 'image') => Promise<{ path: string; name: string } | null>;
   onExportConfig?: () => void;
   onImportConfig?: () => void;
@@ -162,13 +172,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   health,
   commandPreview,
+  uiPreferences,
+  destinations,
+  layoutProfiles,
   onUpdateSettings,
+  onUpdateUiPreferences,
+  onUpdateDestination,
   onSelectBrbMedia,
   onExportConfig,
   onImportConfig,
   onRequestExitApp,
 }) => {
+  const { t } = useI18n();
+  const [selectedPlatformTab, setSelectedPlatformTab] = useState<'youtube' | 'instagram' | 'twitch' | 'kick' | 'steam'>('youtube');
   const availableEncoders = health.availableEncoders || [];
+
+  const activePlatformDest =
+    destinations.find((d) => d.platform === selectedPlatformTab) || destinations[0];
 
   return (
     <div className="h-full overflow-y-auto px-[32px] py-[24px] space-y-6 yt-canvas font-sans">
@@ -177,12 +197,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="max-w-3xl">
           <div className="flex items-center gap-2.5">
             <Settings2 className="w-5 h-5 text-[#3EA6FF]" />
-            <h1 className="yt-title-page">
-              Studio Settings — FFmpeg Engine, Hardware &amp; Audio
-            </h1>
+            <h1 className="yt-title-page">{t('settings.title')}</h1>
           </div>
           <p className="yt-text-secondary mt-1">
-            Configure hardware encoders, CBR bitrates, EBU R128 audio filters, and Emergency BRB
+            Configure hardware encoders, CBR bitrates, EBU R128 audio filters, Localization (English / فارسی), and Emergency BRB
             Intermission Slate behavior. Unsupported hardware encoders automatically fall back to{' '}
             <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] text-[#2BA640]">
               libx264 -preset veryfast -tune zerolatency
@@ -196,6 +214,251 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {health.arch}) •{' '}
           <span className="text-sky-300">{health.ffmpegSource.toUpperCase()} FFMPEG</span>
         </div>
+      </div>
+
+      {/* NOVINHUB / BEEHUB LOCALIZATION & DUAL CALENDAR ENGINE + PLATFORM-SPECIFIC PROFILES */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Left 5 Cols: Language, RTL/LTR & Dual Calendar Engine (Gregorian / Jalali) */}
+        <section className="lg:col-span-5 bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-[#3EA6FF]" />
+              <h2 className="text-sm font-semibold text-zinc-100">{t('settings.language')}</h2>
+            </div>
+            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-[#3EA6FF] uppercase">
+              {uiPreferences.locale === 'fa' ? 'RTL • فارسی' : 'LTR • English'}
+            </span>
+          </div>
+
+          <p className="text-xs text-zinc-400 leading-relaxed">{t('settings.languageHint')}</p>
+
+          <div className="space-y-3">
+            {/* Language Switcher */}
+            <div>
+              <label className="text-xs font-medium text-zinc-300 block mb-1.5">
+                {t('settings.language')}
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateUiPreferences({
+                      locale: 'en',
+                      calendarSystem: 'gregorian',
+                      weekStartsOn: 0,
+                    })
+                  }
+                  className={`p-3 rounded-lg border text-start transition cursor-pointer ${
+                    uiPreferences.locale === 'en'
+                      ? 'bg-[#3EA6FF]/15 border-[#3EA6FF] text-zinc-100'
+                      : 'bg-zinc-950/90 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">English (LTR)</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">Gregorian default • Sun–Sat</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateUiPreferences({
+                      locale: 'fa',
+                      calendarSystem: 'jalali',
+                      weekStartsOn: 6,
+                    })
+                  }
+                  className={`p-3 rounded-lg border text-start transition cursor-pointer ${
+                    uiPreferences.locale === 'fa'
+                      ? 'bg-[#3EA6FF]/15 border-[#3EA6FF] text-zinc-100'
+                      : 'bg-zinc-950/90 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">فارسی (Persian RTL)</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">تقویم جلالی (شمسی) • شنبه تا جمعه</div>
+                </button>
+              </div>
+            </div>
+
+            {/* Dual Calendar System & Week Starts On */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                  <span>{t('settings.calendar')}</span>
+                </label>
+                <select
+                  value={uiPreferences.calendarSystem}
+                  onChange={(e) =>
+                    onUpdateUiPreferences({
+                      calendarSystem: e.target.value as 'gregorian' | 'jalali',
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 cursor-pointer"
+                >
+                  <option value="gregorian">{t('calendar.gregorian')}</option>
+                  <option value="jalali">{t('calendar.jalali')}</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
+                  {t('settings.weekStart')}
+                </label>
+                <select
+                  value={uiPreferences.weekStartsOn}
+                  onChange={(e) =>
+                    onUpdateUiPreferences({
+                      weekStartsOn: Number(e.target.value) as 0 | 1 | 6,
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 cursor-pointer"
+                >
+                  <option value={6}>{t('settings.saturday')}</option>
+                  <option value={0}>{t('settings.sunday')}</option>
+                  <option value={1}>{t('settings.monday')}</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Right 7 Cols: Platform-Specific FFmpeg & Layout Overrides (YouTube 16:9 4K vs Instagram 9:16 Vertical) */}
+        <section className="lg:col-span-7 bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+            <div className="flex items-center gap-2">
+              <Tv className="w-4 h-4 text-[#2BA640]" />
+              <h2 className="text-sm font-semibold text-zinc-100">
+                {t('settings.platformProfilesTitle')}
+              </h2>
+            </div>
+            <div className="flex items-center gap-1 rounded-lg bg-zinc-950 border border-zinc-800 p-0.5">
+              {(
+                [
+                  { id: 'youtube', label: 'YouTube 16:9' },
+                  { id: 'instagram', label: 'Instagram 9:16' },
+                  { id: 'twitch', label: 'Twitch' },
+                  { id: 'kick', label: 'Kick' },
+                  { id: 'steam', label: 'Steam' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSelectedPlatformTab(tab.id)}
+                  className={`px-2.5 py-1 rounded text-[11px] font-semibold transition cursor-pointer ${
+                    selectedPlatformTab === tab.id
+                      ? 'bg-[#3EA6FF] text-[#0D0D0D]'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            {t('settings.platformProfilesSubtitle')}
+          </p>
+
+          {activePlatformDest && (
+            <div className="p-4 rounded-lg bg-zinc-950/90 border border-zinc-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {selectedPlatformTab === 'instagram' ? (
+                    <Smartphone className="w-4 h-4 text-[#E1306C]" />
+                  ) : (
+                    <Tv className="w-4 h-4 text-[#3EA6FF]" />
+                  )}
+                  <span className="text-xs font-semibold text-zinc-100">
+                    {activePlatformDest.name} ({activePlatformDest.platform.toUpperCase()})
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-emerald-400">
+                  {selectedPlatformTab === 'instagram'
+                    ? '9:16 Vertical (1080×1920) • Smart Blur Padding'
+                    : selectedPlatformTab === 'youtube'
+                      ? '16:9 Landscape (Up to 3840×2160 4K60)'
+                      : '16:9 Landscape (1920×1080 60fps CBR)'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-zinc-300 block mb-1">
+                    Assigned Scene Layout Profile (Aspect &amp; Padding)
+                  </label>
+                  <select
+                    value={activePlatformDest.layoutProfileId || ''}
+                    onChange={(e) =>
+                      onUpdateDestination?.(activePlatformDest.id, {
+                        layoutProfileId: e.target.value || undefined,
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 cursor-pointer"
+                  >
+                    <option value="">Follow Active Studio Layout</option>
+                    {layoutProfiles.map((lp) => (
+                      <option key={lp.id} value={lp.id}>
+                        {lp.name} ({lp.aspectRatio} • {lp.canvasWidth}×{lp.canvasHeight} • {lp.blurredBackgroundFill ? 'blur-pad' : 'fit'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-medium text-zinc-300 block mb-1">
+                    Recommended Platform Bitrate Preset
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedPlatformTab === 'instagram') {
+                          onUpdateDestination?.(activePlatformDest.id, {
+                            layoutProfileId: 'layout-vertical-9x16',
+                          });
+                          onUpdateSettings({
+                            bitrateProfile: 'multistream-safe',
+                            videoBitrateKbps: 4500,
+                          });
+                        } else if (selectedPlatformTab === 'youtube') {
+                          onUpdateDestination?.(activePlatformDest.id, {
+                            layoutProfileId: 'layout-horizontal-16x9',
+                          });
+                          onUpdateSettings({
+                            bitrateProfile: 'youtube-4k60',
+                            videoBitrateKbps: 35000,
+                          });
+                        } else if (selectedPlatformTab === 'twitch') {
+                          onUpdateSettings({
+                            bitrateProfile: 'twitch-1080p60',
+                            videoBitrateKbps: 6000,
+                          });
+                        } else if (selectedPlatformTab === 'kick') {
+                          onUpdateSettings({
+                            bitrateProfile: 'kick-1080p60',
+                            videoBitrateKbps: 8000,
+                          });
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-lg bg-[#3EA6FF]/15 hover:bg-[#3EA6FF]/25 border border-[#3EA6FF]/50 text-xs font-semibold text-[#3EA6FF] cursor-pointer transition"
+                    >
+                      {selectedPlatformTab === 'instagram'
+                        ? 'Apply Instagram 9:16 Vertical + 4,500 kbps Preset'
+                        : selectedPlatformTab === 'youtube'
+                          ? 'Apply YouTube 16:9 4K60 (35,000 kbps) Preset'
+                          : selectedPlatformTab === 'twitch'
+                            ? 'Apply Twitch 1080p60 (6,000 kbps CBR) Preset'
+                            : selectedPlatformTab === 'kick'
+                              ? 'Apply Kick 1080p60 (8,000 kbps CBR) Preset'
+                              : 'Apply Steam Store Broadcast 1080p60 Preset'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

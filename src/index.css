@@ -449,3 +449,20 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(170, 170, 170, 0.5);
 }
+
+/* ---- Persian (fa) locale: RTL-friendly font stack ----
+   Vazirmatn is used when installed on the host; otherwise common Arabic-script system fonts are used. */
+html[lang='fa'] body {
+  font-family: Vazirmatn, "Noto Sans Arabic", "Noto Naskh Arabic", "Segoe UI", Tahoma, "DejaVu Sans", sans-serif;
+  line-height: 20px;
+}
+
+/* Keep technical readouts (timecodes, commands, keys) left-to-right inside RTL layouts. */
+html[dir='rtl'] .font-mono,
+html[dir='rtl'] code,
+html[dir='rtl'] kbd,
+html[dir='rtl'] input[type='datetime-local'],
+html[dir='rtl'] input[type='time'] {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
