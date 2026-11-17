@@ -52,11 +52,12 @@ export function formatDuration(totalSec: number): string {
 }
 
 const STATUS_STYLES: Record<QueueEntry['status'], string> = {
-  queued: 'bg-[#3EA6FF]/15 text-[#3EA6FF] border-[#3EA6FF]/40',
+  queued:
+    'bg-[#0066ff]/10 text-[#0066ff] border-[#0066ff]/30 dark:bg-[#0066ff]/15 dark:text-[#0066ff] dark:border-[#0066ff]/40',
   running: 'bg-[#FF0000]/15 text-[#FF4E45] border-[#FF0000]/40',
-  aired: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40',
-  skipped: 'bg-zinc-700/40 text-zinc-400 border-zinc-600',
-  missed: 'bg-amber-500/15 text-amber-400 border-amber-500/40',
+  aired: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40',
+  skipped: 'bg-gray-200/70 dark:bg-gray-800 text-gray-500 dark:text-gray-400 border-gray-300 dark:border-gray-700/50',
+  missed: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40',
 };
 
 export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
@@ -258,19 +259,19 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
     a === 'stop-stream' ? t('queue.endStop') : a === 'switch-to-brb' ? t('queue.endBrb') : t('queue.endKeep');
 
   const inputCls =
-    'h-[34px] px-2.5 rounded-[6px] bg-[var(--yt-bg-input)] border border-[var(--yt-border)] text-xs text-[var(--yt-text-primary)]';
+    'h-[36px] px-3 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700/50 text-xs text-gray-900 dark:text-gray-100 focus:outline-none focus:border-[#0066ff]';
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="yt-text-secondary max-w-2xl">{t('queue.subtitle')}</p>
-        <div className="flex items-center gap-4 text-xs text-[var(--yt-text-secondary)]">
+        <p className="text-xs text-gray-600 dark:text-gray-400 max-w-2xl">{t('queue.subtitle')}</p>
+        <div className="flex items-center gap-4 text-xs text-gray-600 dark:text-gray-400">
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
               checked={queue.autoFill}
               onChange={(e) => onChangeQueue({ ...queue, autoFill: e.target.checked })}
-              className="accent-[#3EA6FF]"
+              className="accent-[#0066ff]"
             />
             <span>{t('queue.autoFill')}</span>
           </label>
@@ -297,18 +298,18 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
         {/* LEFT: slots + upcoming */}
         <div className="xl:col-span-8 space-y-6">
           {/* Weekly time slots */}
-          <div className="yt-card p-5 space-y-3">
-            <div className="flex items-center justify-between border-b border-[var(--yt-border)] pb-3">
+          <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700/50 p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-700/50 pb-3.5">
               <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-[#3EA6FF]" />
-                <h2 className="text-sm font-semibold text-[var(--yt-text-primary)]">
+                <Clock className="w-4 h-4 text-[#0066ff]" />
+                <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                   {t('queue.slots')}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={addSlot}
-                className="yt-btn-secondary !text-xs flex items-center gap-1.5"
+                className="px-3.5 py-1.5 rounded-xl bg-[#0066ff] hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{t('queue.addSlot')}</span>
@@ -316,38 +317,40 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
             </div>
 
             {queue.slots.length === 0 && (
-              <div className="py-6 text-center text-xs text-[var(--yt-text-secondary)]">
+              <div className="py-6 text-center text-xs text-gray-500 dark:text-gray-400">
                 {t('queue.noSlots')}
               </div>
             )}
 
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {queue.slots.map((slot) => {
                 const expanded = expandedSlotId === slot.id;
                 return (
                   <div
                     key={slot.id}
-                    className={`rounded-[8px] border bg-[var(--yt-bg-canvas)] ${
-                      slot.enabled ? 'border-[var(--yt-border)]' : 'border-[var(--yt-border)] opacity-60'
+                    className={`rounded-xl border bg-gray-50/70 dark:bg-gray-800/40 ${
+                      slot.enabled
+                        ? 'border-gray-200 dark:border-gray-700/50'
+                        : 'border-gray-200 dark:border-gray-700/50 opacity-60'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-3 px-4 py-3">
                       <button
                         type="button"
                         onClick={() => setExpandedSlotId(expanded ? null : slot.id)}
                         className="flex items-center gap-3 min-w-0 text-start cursor-pointer flex-1"
                       >
-                        <span className="font-mono text-sm font-semibold text-[var(--yt-text-primary)]">
+                        <span className="font-mono text-sm font-semibold text-gray-900 dark:text-gray-100">
                           {n(slot.timeLocal)}
                         </span>
-                        <span className="text-xs font-medium text-[var(--yt-text-primary)] truncate">
+                        <span className="text-xs font-medium text-gray-900 dark:text-gray-100 truncate">
                           {slot.label}
                         </span>
-                        <span className="text-[11px] text-[var(--yt-text-secondary)] truncate">
+                        <span className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
                           {describeDays(slot.days)}
                         </span>
                         {!slot.enabled && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
+                          <span className="text-[10px] px-2 py-0.5 rounded-lg bg-gray-200 dark:bg-gray-800 text-gray-500 dark:text-gray-400">
                             {t('queue.slotDisabled')}
                           </span>
                         )}
@@ -357,13 +360,13 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                           type="checkbox"
                           checked={slot.enabled}
                           onChange={(e) => updateSlot(slot.id, { enabled: e.target.checked })}
-                          className="accent-[#3EA6FF]"
+                          className="accent-[#0066ff]"
                           aria-label={slot.label}
                         />
                         <button
                           type="button"
                           onClick={() => removeSlot(slot.id)}
-                          className="p-1.5 rounded text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                           title={t('queue.remove')}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -372,9 +375,9 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                     </div>
 
                     {expanded && (
-                      <div className="px-3 pb-3 pt-1 space-y-3 border-t border-[var(--yt-border)]">
-                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-3">
-                          <label className="text-[11px] text-[var(--yt-text-secondary)] space-y-1">
+                      <div className="px-4 pb-4 pt-2 space-y-3 border-t border-gray-200 dark:border-gray-700/50">
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2">
+                          <label className="text-[11px] text-gray-500 dark:text-gray-400 space-y-1">
                             <span>{t('queue.slotLabel')}</span>
                             <input
                               type="text"
@@ -383,7 +386,7 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                               className={`${inputCls} w-full`}
                             />
                           </label>
-                          <label className="text-[11px] text-[var(--yt-text-secondary)] space-y-1">
+                          <label className="text-[11px] text-gray-500 dark:text-gray-400 space-y-1">
                             <span>{t('queue.slotTime')}</span>
                             <input
                               type="time"
@@ -394,7 +397,7 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                               className={`${inputCls} w-full`}
                             />
                           </label>
-                          <label className="text-[11px] text-[var(--yt-text-secondary)] space-y-1">
+                          <label className="text-[11px] text-gray-500 dark:text-gray-400 space-y-1">
                             <span>{t('queue.slotDuration')}</span>
                             <input
                               type="number"
@@ -409,7 +412,7 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                               className={`${inputCls} w-full`}
                             />
                           </label>
-                          <label className="text-[11px] text-[var(--yt-text-secondary)] space-y-1">
+                          <label className="text-[11px] text-gray-500 dark:text-gray-400 space-y-1">
                             <span>{t('queue.slotEnd')}</span>
                             <select
                               value={slot.endAction}
@@ -427,7 +430,7 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                           </label>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[11px] text-[var(--yt-text-secondary)]">
+                          <span className="text-[11px] text-gray-500 dark:text-gray-400">
                             {t('queue.slotDays')}
                           </span>
                           {dayOrder.map((d) => {
@@ -437,10 +440,10 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                                 key={d.dow}
                                 type="button"
                                 onClick={() => toggleDay(slot, d.dow)}
-                                className={`px-2.5 py-1 rounded-[6px] border text-[11px] font-semibold cursor-pointer ${
+                                className={`px-2.5 py-1 rounded-xl border text-[11px] font-semibold transition cursor-pointer ${
                                   active
-                                    ? 'bg-[#3EA6FF] text-[#0D0D0D] border-[#3EA6FF]'
-                                    : 'bg-[var(--yt-bg-surface)] text-[var(--yt-text-secondary)] border-[var(--yt-border)]'
+                                    ? 'bg-[#0066ff] hover:bg-blue-700 text-white border-[#0066ff]'
+                                    : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700/50'
                                 }`}
                               >
                                 {d.label}
@@ -457,19 +460,19 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
           </div>
 
           {/* Upcoming occurrences */}
-          <div className="yt-card p-5 space-y-3">
-            <div className="flex items-center justify-between border-b border-[var(--yt-border)] pb-3">
+          <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700/50 p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-700/50 pb-3.5">
               <div className="flex items-center gap-2">
-                <CalendarPlus className="w-4 h-4 text-[#3EA6FF]" />
-                <h2 className="text-sm font-semibold text-[var(--yt-text-primary)]">
+                <CalendarPlus className="w-4 h-4 text-[#0066ff]" />
+                <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                   {t('queue.upcoming')}
                 </h2>
               </div>
-              <span className="text-[11px] text-[var(--yt-text-secondary)]">{t('queue.dragHint')}</span>
+              <span className="text-[11px] text-gray-500 dark:text-gray-400">{t('queue.dragHint')}</span>
             </div>
 
             {fullNotice && (
-              <div className="p-2.5 rounded-[6px] bg-amber-500/10 border border-amber-500/40 text-xs text-amber-300 flex items-center justify-between">
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-xs text-amber-600 dark:text-amber-300 flex items-center justify-between">
                 <span>{t('queue.queueFull', { days: queue.lookaheadDays })}</span>
                 <button type="button" onClick={() => setFullNotice(false)} className="cursor-pointer">
                   <X className="w-3.5 h-3.5" />
@@ -478,14 +481,14 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
             )}
 
             {rows.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[var(--yt-text-secondary)]">
+              <div className="py-8 text-center text-xs text-gray-500 dark:text-gray-400">
                 {t('queue.noSlots')}
               </div>
             ) : (
               <div className="space-y-4">
                 {rowsByDay.map((group) => (
-                  <div key={group.dayKey} className="space-y-1.5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--yt-text-secondary)]">
+                  <div key={group.dayKey} className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                       {formatDate(group.date, false)}
                     </div>
                     {group.rows.map((row) => {
@@ -501,20 +504,20 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                           }}
                           onDragLeave={() => setDragOverKey((k) => (k === occ.key ? null : k))}
                           onDrop={(e) => void handleDropOnOccurrence(e, occ)}
-                          className={`flex items-center gap-3 px-3 py-2 rounded-[8px] border transition ${
+                          className={`flex items-center gap-3 px-4 py-2.5 rounded-xl border transition ${
                             isOver
-                              ? 'border-[#3EA6FF] bg-[#3EA6FF]/10'
+                              ? 'border-[#0066ff] bg-[#0066ff]/10'
                               : entry
-                                ? 'border-[var(--yt-border)] bg-[var(--yt-bg-canvas)]'
-                                : 'border-dashed border-[var(--yt-border)] bg-transparent'
+                                ? 'border-gray-200 dark:border-gray-700/50 bg-gray-50/70 dark:bg-gray-800/40'
+                                : 'border-dashed border-gray-200 dark:border-gray-700/50 bg-transparent'
                           }`}
                         >
-                          <div className="w-[64px] shrink-0 font-mono text-sm font-semibold text-[var(--yt-text-primary)]">
+                          <div className="w-[64px] shrink-0 font-mono text-sm font-semibold text-gray-900 dark:text-gray-100">
                             {n(
                               `${String(new Date(occ.ms).getHours()).padStart(2, '0')}:${String(new Date(occ.ms).getMinutes()).padStart(2, '0')}`
                             )}
                           </div>
-                          <div className="w-[110px] shrink-0 text-[11px] text-[var(--yt-text-secondary)] truncate">
+                          <div className="w-[110px] shrink-0 text-[11px] text-gray-500 dark:text-gray-400 truncate">
                             {row.slot.label}
                           </div>
 
@@ -527,16 +530,16 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                               }}
                               className="flex-1 min-w-0 flex items-center gap-2 cursor-grab"
                             >
-                              <GripVertical className="w-3.5 h-3.5 text-[var(--yt-text-secondary)] shrink-0" />
-                              <FileVideo className="w-4 h-4 text-[#3EA6FF] shrink-0" />
-                              <span className="text-xs text-[var(--yt-text-primary)] truncate">
+                              <GripVertical className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                              <FileVideo className="w-4 h-4 text-[#0066ff] shrink-0" />
+                              <span className="text-xs text-gray-900 dark:text-gray-100 truncate">
                                 {row.asset.name}
                               </span>
-                              <span className="font-mono text-[11px] text-[var(--yt-text-secondary)] shrink-0">
+                              <span className="font-mono text-[11px] text-gray-500 dark:text-gray-400 shrink-0">
                                 {n(formatDuration(row.asset.durationSec))}
                               </span>
                               <span
-                                className={`text-[10px] px-1.5 py-0.5 rounded border shrink-0 ${STATUS_STYLES[entry.status]}`}
+                                className={`text-[10px] px-2 py-0.5 rounded-lg border shrink-0 ${STATUS_STYLES[entry.status]}`}
                               >
                                 {t(`queue.status.${entry.status}` as TranslationKey)}
                               </span>
@@ -544,7 +547,7 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onChangeQueue(removeEntry(queue, entry.id))}
-                                  className="p-1 rounded text-[var(--yt-text-secondary)] hover:text-rose-400 cursor-pointer ms-auto"
+                                  className="p-1 rounded-lg text-gray-400 hover:text-rose-500 cursor-pointer ms-auto"
                                   title={t('queue.remove')}
                                 >
                                   <X className="w-3.5 h-3.5" />
@@ -552,7 +555,7 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                               )}
                             </div>
                           ) : (
-                            <div className="flex-1 text-xs text-[var(--yt-text-secondary)] italic">
+                            <div className="flex-1 text-xs text-gray-400 dark:text-gray-500 italic">
                               {t('queue.emptySlot')}
                             </div>
                           )}
@@ -566,23 +569,23 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
           </div>
 
           {/* History */}
-          <div className="yt-card p-5 space-y-2">
-            <h3 className="text-sm font-semibold text-[var(--yt-text-primary)]">{t('queue.history')}</h3>
+          <div className="rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700/50 p-6 space-y-2.5">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('queue.history')}</h3>
             {history.length === 0 ? (
-              <div className="text-xs text-[var(--yt-text-secondary)]">{t('queue.noHistory')}</div>
+              <div className="text-xs text-gray-500 dark:text-gray-400">{t('queue.noHistory')}</div>
             ) : (
               history.map((entry) => (
                 <div
                   key={entry.id}
-                  className="flex items-center justify-between gap-3 px-3 py-2 rounded-[6px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)] text-xs"
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-gray-50/70 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-700/50 text-xs"
                 >
-                  <span className="truncate text-[var(--yt-text-primary)]">
+                  <span className="truncate text-gray-900 dark:text-gray-100">
                     {assetById.get(entry.assetId)?.name || entry.assetId}
                   </span>
-                  <span className="text-[11px] text-[var(--yt-text-secondary)] shrink-0">
+                  <span className="text-[11px] text-gray-500 dark:text-gray-400 shrink-0">
                     {formatDate(new Date(entry.occurrenceIso))}
                   </span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded border shrink-0 ${STATUS_STYLES[entry.status]}`}>
+                  <span className={`text-[10px] px-2 py-0.5 rounded-lg border shrink-0 ${STATUS_STYLES[entry.status]}`}>
                     {t(`queue.status.${entry.status}` as TranslationKey)}
                   </span>
                 </div>
@@ -592,10 +595,10 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
         </div>
 
         {/* RIGHT: media library shelf */}
-        <div className="xl:col-span-4 yt-card p-5 space-y-3 xl:sticky xl:top-0">
+        <div className="xl:col-span-4 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700/50 p-6 space-y-4 xl:sticky xl:top-0">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[var(--yt-text-primary)]">{t('queue.library')}</h2>
-            <span className="text-[11px] text-[var(--yt-text-secondary)]">{n(library.length)}</span>
+            <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('queue.library')}</h2>
+            <span className="text-[11px] font-mono text-gray-500 dark:text-gray-400">{n(library.length)}</span>
           </div>
 
           <div
@@ -606,14 +609,14 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
             onDragLeave={() => setLibraryDragOver(false)}
             onDrop={(e) => void handleDropOnLibrary(e)}
             onClick={() => fileInputRef.current?.click()}
-            className={`flex flex-col items-center justify-center gap-1.5 px-3 py-5 rounded-[8px] border-2 border-dashed cursor-pointer text-center transition ${
+            className={`flex flex-col items-center justify-center gap-1.5 px-4 py-6 rounded-2xl border-2 border-dashed cursor-pointer text-center transition ${
               libraryDragOver
-                ? 'border-[#3EA6FF] bg-[#3EA6FF]/10'
-                : 'border-[var(--yt-border)] hover:border-[#3EA6FF]/60'
+                ? 'border-[#0066ff] bg-[#0066ff]/10'
+                : 'border-gray-200 dark:border-gray-700/50 hover:border-[#0066ff]/60'
             }`}
           >
-            <UploadCloud className="w-6 h-6 text-[#3EA6FF]" />
-            <span className="text-xs text-[var(--yt-text-secondary)]">{t('queue.dropFiles')}</span>
+            <UploadCloud className="w-6 h-6 text-[#0066ff]" />
+            <span className="text-xs text-gray-600 dark:text-gray-400">{t('queue.dropFiles')}</span>
             <input
               ref={fileInputRef}
               type="file"
@@ -630,7 +633,7 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
           </div>
 
           <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute start-2.5 top-2.5 text-[var(--yt-text-secondary)]" />
+            <Search className="w-3.5 h-3.5 absolute start-3 top-3 text-gray-400" />
             <input
               type="text"
               value={search}
@@ -640,9 +643,9 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
             />
           </div>
 
-          <div className="space-y-2 max-h-[520px] overflow-y-auto pe-1">
+          <div className="space-y-2.5 max-h-[520px] overflow-y-auto pe-1">
             {filteredLibrary.length === 0 && (
-              <div className="py-4 text-center text-xs text-[var(--yt-text-secondary)]">
+              <div className="py-4 text-center text-xs text-gray-500 dark:text-gray-400">
                 {t('queue.libraryEmpty')}
               </div>
             )}
@@ -656,22 +659,22 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                     e.dataTransfer.setData(ASSET_MIME, asset.id);
                     e.dataTransfer.effectAllowed = 'copy';
                   }}
-                  className="p-2.5 rounded-[8px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)] hover:border-[#3EA6FF]/50 cursor-grab space-y-1.5"
+                  className="p-3 rounded-xl bg-gray-50/70 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-700/50 hover:border-[#0066ff]/50 cursor-grab space-y-2 transition"
                 >
-                  <div className="flex items-start gap-2">
-                    <FileVideo className="w-4 h-4 text-[#3EA6FF] mt-0.5 shrink-0" />
+                  <div className="flex items-start gap-2.5">
+                    <FileVideo className="w-4 h-4 text-[#0066ff] mt-0.5 shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-medium text-[var(--yt-text-primary)] truncate" title={asset.path}>
+                      <div className="text-xs font-medium text-gray-900 dark:text-gray-100 truncate" title={asset.path}>
                         {asset.name}
                       </div>
-                      <div className="text-[11px] text-[var(--yt-text-secondary)] font-mono">
+                      <div className="text-[11px] text-gray-500 dark:text-gray-400 font-mono">
                         {n(formatDuration(asset.durationSec))} · {n(asset.width)}×{n(asset.height)} ·{' '}
                         {asset.videoCodec.toUpperCase()}
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded border ${status.cls}`}>
+                    <span className={`text-[10px] px-2 py-0.5 rounded-lg border ${status.cls}`}>
                       {status.text}
                       {asset.timesAired > 0 && !activeAssetIds.has(asset.id)
                         ? ` · ${t('queue.asset.timesAired', { count: asset.timesAired })}`
@@ -681,7 +684,7 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                       <button
                         type="button"
                         onClick={() => placeAssets([asset.id])}
-                        className="px-2 py-1 rounded text-[11px] bg-[#3EA6FF]/15 text-[#3EA6FF] hover:bg-[#3EA6FF]/25 flex items-center gap-1 cursor-pointer"
+                        className="px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-[#0066ff] hover:bg-blue-700 text-white flex items-center gap-1 cursor-pointer transition"
                         title={t('queue.addToNext')}
                       >
                         <ListPlus className="w-3 h-3" />
@@ -690,7 +693,7 @@ export const SmartQueuePanel: React.FC<SmartQueuePanelProps> = ({
                       <button
                         type="button"
                         onClick={() => removeAsset(asset.id)}
-                        className="p-1 rounded text-[var(--yt-text-secondary)] hover:text-rose-400 cursor-pointer"
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-rose-500 cursor-pointer"
                         title={t('queue.removeFromLibrary')}
                       >
                         <Trash2 className="w-3 h-3" />

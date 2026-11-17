@@ -45,13 +45,14 @@ interface CalEvent {
 }
 
 const CHIP_STYLES: Record<string, string> = {
-  queued: 'bg-[#3EA6FF]/15 text-[#3EA6FF] border-[#3EA6FF]/40',
+  queued:
+    'bg-[#0066ff]/10 text-[#0066ff] border-[#0066ff]/30 dark:bg-[#0066ff]/15 dark:text-[#0066ff] dark:border-[#0066ff]/40',
   running: 'bg-[#FF0000]/15 text-[#FF4E45] border-[#FF0000]/40',
-  aired: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40',
-  skipped: 'bg-zinc-700/40 text-zinc-400 border-zinc-600',
-  missed: 'bg-amber-500/15 text-amber-400 border-amber-500/40',
-  empty: 'border-dashed border-[var(--yt-border)] text-[var(--yt-text-secondary)]',
-  oneoff: 'bg-purple-500/15 text-purple-300 border-purple-500/40',
+  aired: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40',
+  skipped: 'bg-gray-200/70 dark:bg-gray-800 text-gray-500 dark:text-gray-400 border-gray-300 dark:border-gray-700/50',
+  missed: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40',
+  empty: 'border-dashed border-gray-200 dark:border-gray-700/50 text-gray-500 dark:text-gray-400',
+  oneoff: 'bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/40',
 };
 
 const MAX_CHIPS_PER_DAY = 3;
@@ -222,16 +223,16 @@ export const ContentCalendarPanel: React.FC<ContentCalendarPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <Globe2 className="w-4 h-4 text-[var(--yt-text-secondary)]" />
+          <Globe2 className="w-4 h-4 text-gray-500 dark:text-gray-400" />
           {(['gregorian', 'jalali'] as const).map((sys) => (
             <button
               key={sys}
               type="button"
               onClick={() => onChangeCalendarSystem(sys)}
-              className={`px-3 py-1.5 rounded-[6px] text-xs font-semibold border cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                 calendarSystem === sys
-                  ? 'bg-[#3EA6FF]/15 text-[#3EA6FF] border-[#3EA6FF]/40'
-                  : 'bg-[var(--yt-bg-canvas)] text-[var(--yt-text-secondary)] border-[var(--yt-border)]'
+                  ? 'bg-[#0066ff] hover:bg-blue-700 text-white border-[#0066ff]'
+                  : 'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-800'
               }`}
             >
               {t(`calendar.${sys}` as TranslationKey)}
@@ -240,27 +241,27 @@ export const ContentCalendarPanel: React.FC<ContentCalendarPanelProps> = ({
         </div>
       </div>
 
-      <p className="text-[11px] text-[var(--yt-text-secondary)]">{t('calendar.moveHint')}</p>
+      <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('calendar.moveHint')}</p>
       {notice && (
-        <div className="p-2 rounded-[6px] bg-amber-500/10 border border-amber-500/40 text-xs text-amber-300">
+        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-xs text-amber-600 dark:text-amber-300">
           {notice}
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        <div className="xl:col-span-9 yt-card p-3">
-          <div className="grid grid-cols-7 gap-1 mb-1">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className="xl:col-span-9 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700/50 p-4">
+          <div className="grid grid-cols-7 gap-1.5 mb-2">
             {weekdays.map((label, i) => (
               <div
                 key={i}
-                className="text-center text-[11px] font-semibold uppercase tracking-wider text-[var(--yt-text-secondary)] py-1"
+                className="text-center text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 py-1"
               >
                 {label}
               </div>
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-1">
+          <div className="grid grid-cols-7 gap-1.5">
             {grid.flat().map((cell) => {
               const events = eventsByDay.get(cell.key) || [];
               const isToday = cell.key === todayKey;
@@ -278,18 +279,20 @@ export const ContentCalendarPanel: React.FC<ContentCalendarPanelProps> = ({
                   }}
                   onDragLeave={() => setDragOverKey((k) => (k === cell.key ? null : k))}
                   onDrop={(e) => handleDropOnDay(e, cell.date)}
-                  className={`min-h-[96px] p-1.5 rounded-[6px] border cursor-pointer transition flex flex-col gap-1 ${
+                  className={`min-h-[96px] p-2 rounded-xl border cursor-pointer transition flex flex-col gap-1 ${
                     isOver
-                      ? 'border-[#3EA6FF] bg-[#3EA6FF]/10'
+                      ? 'border-[#0066ff] bg-[#0066ff]/10'
                       : isSelected
-                        ? 'border-[#3EA6FF]/70 bg-[var(--yt-bg-canvas)]'
-                        : 'border-[var(--yt-border)] bg-[var(--yt-bg-canvas)]'
+                        ? 'border-[#0066ff] bg-[#0066ff]/5 dark:bg-[#0066ff]/10'
+                        : 'border-gray-200 dark:border-gray-700/50 bg-gray-50/60 dark:bg-gray-800/40'
                   } ${cell.inMonth ? '' : 'opacity-45'}`}
                 >
                   <div className="flex items-center justify-between">
                     <span
                       className={`text-[11px] font-semibold w-5 h-5 flex items-center justify-center rounded-full ${
-                        isToday ? 'bg-[#FF0000] text-white' : 'text-[var(--yt-text-primary)]'
+                        isToday
+                          ? 'bg-[#0066ff] text-white'
+                          : 'text-gray-900 dark:text-gray-100'
                       }`}
                     >
                       {n(cell.civil.day)}
@@ -309,7 +312,7 @@ export const ContentCalendarPanel: React.FC<ContentCalendarPanelProps> = ({
                           }
                         }}
                         title={`${hhmm(ev.ms)} ${ev.label}`}
-                        className={`text-[10px] leading-[14px] px-1 py-0.5 rounded border truncate ${style} ${
+                        className={`text-[10px] leading-[14px] px-1.5 py-0.5 rounded-lg border truncate ${style} ${
                           draggable ? 'cursor-grab' : ''
                         }`}
                       >
@@ -319,7 +322,7 @@ export const ContentCalendarPanel: React.FC<ContentCalendarPanelProps> = ({
                     );
                   })}
                   {extra > 0 && (
-                    <div className="text-[10px] text-[var(--yt-text-secondary)]">
+                    <div className="text-[10px] text-gray-500 dark:text-gray-400">
                       {t('calendar.more', { count: extra })}
                     </div>
                   )}
@@ -330,23 +333,23 @@ export const ContentCalendarPanel: React.FC<ContentCalendarPanelProps> = ({
         </div>
 
         {/* Selected day detail */}
-        <div className="xl:col-span-3 yt-card p-4 space-y-3">
+        <div className="xl:col-span-3 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700/50 p-5 space-y-3">
           <div>
-            <div className="text-[11px] uppercase tracking-wider text-[var(--yt-text-secondary)]">
+            <div className="text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400">
               {t('calendar.selectedDay')}
             </div>
-            <div className="text-sm font-semibold text-[var(--yt-text-primary)]">
+            <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
               {formatDate(selectedDate, false)}
             </div>
           </div>
           {selectedEvents.length === 0 ? (
-            <div className="text-xs text-[var(--yt-text-secondary)]">{t('calendar.noEvents')}</div>
+            <div className="text-xs text-gray-500 dark:text-gray-400">{t('calendar.noEvents')}</div>
           ) : (
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {selectedEvents.map((ev) => (
                 <div
                   key={ev.id}
-                  className={`px-2.5 py-2 rounded-[6px] border text-xs ${
+                  className={`px-3 py-2.5 rounded-xl border text-xs ${
                     CHIP_STYLES[ev.kind === 'queue' ? ev.status || 'queued' : ev.kind]
                   }`}
                 >

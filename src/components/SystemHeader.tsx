@@ -126,15 +126,16 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
   const primaryAccount = ytAcc?.connected ? ytAcc : twAcc?.connected ? twAcc : null;
 
   const netStability = telemetry.networkHealth?.stability || 'offline';
-  const streamHealthLabel = !isLive
-    ? 'NO DATA'
+  const streamHealthKey = !isLive
+    ? 'header.health.noData'
     : netStability === 'excellent'
-      ? 'EXCELLENT'
+      ? 'header.health.excellent'
       : netStability === 'good'
-        ? 'GOOD'
-        : 'DEGRADED';
+        ? 'header.health.good'
+        : 'header.health.degraded';
+  const streamHealthLabel = t(streamHealthKey);
 
-  const broadcastStateLabel =
+  const broadcastStateCode =
     telemetry.state === 'live' || telemetry.state === 'starting'
       ? 'LIVE'
       : telemetry.state === 'syncing_metadata'
@@ -144,6 +145,16 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
           : telemetry.state === 'error'
             ? 'ERROR'
             : 'READY';
+  const broadcastStateLabel =
+    broadcastStateCode === 'LIVE'
+      ? t('header.state.live')
+      : broadcastStateCode === 'SYNCING'
+        ? t('header.state.syncing')
+        : broadcastStateCode === 'ENDED'
+          ? t('header.state.ended')
+          : broadcastStateCode === 'ERROR'
+            ? t('header.state.error')
+            : t('header.state.ready');
 
   // Quick search results across playlist & studio views
   const matchingVideos = effectiveSearch.trim()
@@ -187,7 +198,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
               Studio
             </span>
             <span className="yt-badge px-1.5 py-0.5 rounded bg-[var(--yt-active-item)] text-[var(--yt-text-secondary)] uppercase tracking-wider hidden sm:inline-block">
-              Control Room
+              {t('header.controlRoom')}
             </span>
           </div>
         </div>
@@ -266,21 +277,21 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
             className={`w-2 h-2 rounded-full ${
               !isLive
                 ? 'bg-[#AAAAAA]'
-                : streamHealthLabel === 'EXCELLENT'
+                : netStability === 'excellent'
                   ? 'bg-[#2BA640]'
-                  : streamHealthLabel === 'GOOD'
-                    ? 'bg-[#3EA6FF]'
+                  : netStability === 'good'
+                    ? 'bg-[#0066ff]'
                     : 'bg-[#FF0000] animate-pulse'
             }`}
           />
-          <span className="yt-badge text-[var(--yt-text-secondary)]">HEALTH:</span>
+          <span className="yt-badge text-[var(--yt-text-secondary)]">{t('header.health')}:</span>
           <span
             className={`yt-badge ${
               !isLive
                 ? 'text-[var(--yt-text-secondary)]'
-                : streamHealthLabel === 'EXCELLENT'
+                : netStability === 'excellent'
                   ? 'text-[#2BA640]'
-                  : 'text-[#3EA6FF]'
+                  : 'text-[#0066ff]'
             }`}
           >
             {streamHealthLabel}
@@ -313,21 +324,21 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
         {/* Broadcast State Badge (READY / LIVE / ENDED) */}
         <div
           className={`hidden md:flex items-center gap-1.5 px-3 h-[32px] rounded-full border yt-badge ${
-            broadcastStateLabel === 'LIVE'
+            broadcastStateCode === 'LIVE'
               ? 'bg-[#FF0000]/15 border-[#FF0000]/50 text-[#FF0000]'
-              : broadcastStateLabel === 'SYNCING'
-                ? 'bg-[#3EA6FF]/15 border-[#3EA6FF]/50 text-[#3EA6FF]'
+              : broadcastStateCode === 'SYNCING'
+                ? 'bg-[#0066ff]/15 border-[#0066ff]/50 text-[#0066ff]'
                 : 'bg-[var(--yt-bg-canvas)] border-[var(--yt-border)] text-[var(--yt-text-secondary)]'
           }`}
         >
-          {broadcastStateLabel === 'SYNCING' ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3EA6FF]" />
+          {broadcastStateCode === 'SYNCING' ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0066ff]" />
           ) : (
             <span
               className={`w-2 h-2 rounded-full ${
-                broadcastStateLabel === 'LIVE'
+                broadcastStateCode === 'LIVE'
                   ? 'bg-[#FF0000] animate-pulse'
-                  : broadcastStateLabel === 'ERROR'
+                  : broadcastStateCode === 'ERROR'
                     ? 'bg-[#CC0000]'
                     : 'bg-[#2BA640]'
               }`}
@@ -381,10 +392,10 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                 <Upload className="w-4 h-4 text-[var(--yt-text-secondary)]" />
                 <div>
                   <div className="text-[13px] font-medium text-[var(--yt-text-primary)]">
-                    Upload videos
+                    {t('header.uploadVideos')}
                   </div>
                   <div className="text-[11px] text-[var(--yt-text-secondary)]">
-                    Add local MP4/MKV to queue
+                    {t('header.uploadVideosDesc')}
                   </div>
                 </div>
               </button>
@@ -404,10 +415,10 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                 <Radio className="w-4 h-4 text-[#FF0000]" />
                 <div>
                   <div className="text-[13px] font-medium text-[var(--yt-text-primary)]">
-                    Go live
+                    {t('header.goLiveMenu')}
                   </div>
                   <div className="text-[11px] text-[var(--yt-text-secondary)]">
-                    Start RTMP multi-stream broadcast
+                    {t('header.goLiveMenuDesc')}
                   </div>
                 </div>
               </button>
@@ -420,13 +431,13 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
                 }}
                 className="w-full px-4 py-2.5 text-start flex items-center gap-3 yt-row-hover cursor-pointer"
               >
-                <CalendarClock className="w-4 h-4 text-[#3EA6FF]" />
+                <CalendarClock className="w-4 h-4 text-[#0066ff]" />
                 <div>
                   <div className="text-[13px] font-medium text-[var(--yt-text-primary)]">
-                    Schedule broadcast
+                    {t('header.scheduleBroadcast')}
                   </div>
                   <div className="text-[11px] text-[var(--yt-text-secondary)]">
-                    24/7 playout slots &amp; timers
+                    {t('header.scheduleBroadcastDesc')}
                   </div>
                 </div>
               </button>

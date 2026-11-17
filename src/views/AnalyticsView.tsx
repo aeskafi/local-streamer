@@ -116,8 +116,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               onClick={handleExportJson}
               className="yt-btn-secondary !text-[13px]"
             >
-              <Download className="w-4 h-4 text-[#3EA6FF]" />
-              <span>Export JSON</span>
+              <Download className="w-4 h-4 text-[#0066ff]" />
+              <span>{t('analytics.exportJson')}</span>
             </button>
 
             {sessionHistory.length > 0 && (
@@ -127,7 +127,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 className="yt-btn-secondary !text-[13px] hover:!text-[#CC0000]"
               >
                 <Trash2 className="w-4 h-4" />
-                <span>Clear history</span>
+                <span>{t('analytics.clearHistory')}</span>
               </button>
             )}
           </div>
@@ -137,9 +137,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         <div className="flex items-center gap-1 -mb-px">
           {(
             [
-              { id: 'overview', label: 'Overview' },
-              { id: 'content', label: 'Content' },
-              { id: 'realtime', label: 'Realtime telemetry' },
+              { id: 'overview', label: t('analytics.tab.overview') },
+              { id: 'content', label: t('analytics.tab.content') },
+              { id: 'realtime', label: t('analytics.tab.realtime') },
             ] as const
           ).map((tab) => {
             const active = subTab === tab.id;
@@ -150,7 +150,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 onClick={() => setSubTab(tab.id)}
                 className={`h-[48px] px-[16px] text-[14px] leading-[20px] font-medium border-b-2 transition-colors cursor-pointer ${
                   active
-                    ? 'border-[#3EA6FF] text-[#3EA6FF]'
+                    ? 'border-[#0066ff] text-[#0066ff]'
                     : 'border-transparent text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
                 }`}
                 style={{ height: 48 }}
@@ -173,7 +173,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       >
         {/* KPI 1 */}
         <div className="yt-card">
-          <div className="yt-text-secondary uppercase tracking-wider">Watch / Stream time</div>
+          <div className="yt-text-secondary uppercase tracking-wider">{t('analytics.kpi.watchTime')}</div>
           <div className="yt-kpi-value mt-2">{formatDurationHuman(totalSeconds)}</div>
           <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[#2BA640] font-medium">
             <ArrowUpRight className="w-4 h-4" />
@@ -183,7 +183,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
         {/* KPI 2 */}
         <div className="yt-card">
-          <div className="yt-text-secondary uppercase tracking-wider">Delivery success rate</div>
+          <div className="yt-text-secondary uppercase tracking-wider">{t('analytics.kpi.successRate')}</div>
           <div className="yt-kpi-value mt-2">{successRate}%</div>
           <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[#2BA640] font-medium">
             <ArrowUpRight className="w-4 h-4" />
@@ -195,7 +195,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
         {/* KPI 3 */}
         <div className="yt-card">
-          <div className="yt-text-secondary uppercase tracking-wider">Total egress bandwidth</div>
+          <div className="yt-text-secondary uppercase tracking-wider">{t('analytics.kpi.bandwidth')}</div>
           <div className="yt-kpi-value mt-2">{formatBytesHuman(totalBytes)}</div>
           <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[#2BA640] font-medium">
             <ArrowUpRight className="w-4 h-4" />
@@ -205,7 +205,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
         {/* KPI 4 */}
         <div className="yt-card">
-          <div className="yt-text-secondary uppercase tracking-wider">Average stream bitrate</div>
+          <div className="yt-text-secondary uppercase tracking-wider">{t('analytics.kpi.avgBitrate')}</div>
           <div className="yt-kpi-value mt-2">{avgBitrate} kbps</div>
           <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[var(--yt-text-secondary)]">
             <span>Engine state: {telemetry.state.toUpperCase()}</span>

@@ -242,35 +242,43 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
                 type="button"
                 onClick={item.onClick}
                 title={collapsed ? item.label : undefined}
-                className={`w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-start transition-colors cursor-pointer relative ${
+                className={`w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-xl flex items-center text-start transition-colors cursor-pointer relative ${
                   item.isActive
-                    ? 'bg-[var(--yt-active-item)] text-[#FF0000] font-medium'
-                    : 'text-[var(--yt-text-secondary)] hover:bg-[var(--yt-row-hover)] hover:text-[var(--yt-text-primary)]'
+                    ? 'bg-[#0066ff]/10 dark:bg-[#0066ff]/15 text-[#0066ff] font-medium'
+                    : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800/60 hover:text-gray-900 dark:hover:text-gray-100'
                 }`}
               >
                 {/* Left border pill accent when active */}
                 {item.isActive && (
-                  <span className="absolute start-0 top-2 bottom-2 w-[3px] rounded-e bg-[#FF0000]" />
+                  <span className="absolute start-0 top-2 bottom-2 w-[3px] rounded-e bg-[#0066ff]" />
                 )}
 
                 <Icon
                   className={`w-[20px] h-[20px] shrink-0 ${
                     collapsed ? 'mx-auto' : 'me-[24px]'
-                  } ${item.isActive ? 'text-[#FF0000]' : 'text-current'}`}
+                  } ${item.isActive ? 'text-[#0066ff]' : 'text-current'}`}
                 />
 
                 {!collapsed && (
-                  <span className="yt-text-nav truncate flex-1 text-[var(--yt-text-primary)]">
+                  <span
+                    className={`yt-text-nav truncate flex-1 ${
+                      item.isActive
+                        ? 'text-[#0066ff] font-semibold'
+                        : 'text-gray-800 dark:text-gray-100'
+                    }`}
+                  >
                     {item.label}
                   </span>
                 )}
 
                 {!collapsed && item.badge !== undefined && (
                   <span
-                    className={`yt-badge px-1.5 py-0.5 rounded ${
+                    className={`yt-badge px-1.5 py-0.5 rounded-lg ${
                       item.badge === 'LIVE'
                         ? 'bg-[#FF0000] text-white'
-                        : 'bg-[var(--yt-bg-canvas)] text-[var(--yt-text-secondary)] border border-[var(--yt-border)]'
+                        : item.isActive
+                          ? 'bg-[#0066ff] text-white'
+                          : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700/50'
                     }`}
                   >
                     {item.badge}
@@ -285,27 +293,35 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = ({
       {/* =====================================================================
           FOOTER SECTION: Fixed Bottom Entries for Settings & Send Feedback
           ===================================================================== */}
-      <div className="py-2 border-t border-[var(--yt-border)]">
+      <div className="py-2 border-t border-gray-200 dark:border-gray-700/50">
         <button
           type="button"
           onClick={() => onSelectTab('settings')}
           title={collapsed ? t('nav.settings') : undefined}
-          className={`w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-[8px] flex items-center text-start transition-colors cursor-pointer relative ${
+          className={`w-[calc(100%-16px)] mx-[8px] my-[2px] h-[40px] px-[16px] rounded-xl flex items-center text-start transition-colors cursor-pointer relative ${
             activeTab === 'settings'
-              ? 'bg-[var(--yt-active-item)] text-[#FF0000] font-medium'
-              : 'text-[var(--yt-text-secondary)] hover:bg-[var(--yt-row-hover)] hover:text-[var(--yt-text-primary)]'
+              ? 'bg-[#0066ff]/10 dark:bg-[#0066ff]/15 text-[#0066ff] font-medium'
+              : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800/60 hover:text-gray-900 dark:hover:text-gray-100'
           }`}
         >
           {activeTab === 'settings' && (
-            <span className="absolute start-0 top-2 bottom-2 w-[3px] rounded-e bg-[#FF0000]" />
+            <span className="absolute start-0 top-2 bottom-2 w-[3px] rounded-e bg-[#0066ff]" />
           )}
           <Settings
             className={`w-[20px] h-[20px] shrink-0 ${
               collapsed ? 'mx-auto' : 'me-[24px]'
-            } ${activeTab === 'settings' ? 'text-[#FF0000]' : 'text-current'}`}
+            } ${activeTab === 'settings' ? 'text-[#0066ff]' : 'text-current'}`}
           />
           {!collapsed && (
-            <span className="yt-text-nav truncate text-[var(--yt-text-primary)]">{t('nav.settings')}</span>
+            <span
+              className={`yt-text-nav truncate ${
+                activeTab === 'settings'
+                  ? 'text-[#0066ff] font-semibold'
+                  : 'text-gray-800 dark:text-gray-100'
+              }`}
+            >
+              {t('nav.settings')}
+            </span>
           )}
         </button>
 

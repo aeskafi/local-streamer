@@ -5,6 +5,7 @@ import { StudioSidebar } from './components/StudioSidebar';
 import { BottomActionBar } from './components/BottomActionBar';
 import { StudioToastContainer } from './components/StudioToast';
 import { ChannelConnectWizardModal } from './components/ChannelConnectWizardModal';
+import { PlatformProfilesDrawer } from './components/PlatformProfilesDrawer';
 import { LiveControlRoomView } from './views/LiveControlRoomView';
 import { SchedulerView } from './views/SchedulerView';
 import { LayoutDesignerView } from './views/LayoutDesignerView';
@@ -14,7 +15,7 @@ import { AnalyticsView } from './views/AnalyticsView';
 import { SettingsView } from './views/SettingsView';
 import { useStreamerTelemetry } from './hooks/useStreamerTelemetry';
 import { OAuthProvider } from './types/ipc';
-import { I18nProvider } from './i18n';
+import { I18nProvider, translate } from './i18n';
 
 export const App: React.FC = () => {
   const {
@@ -113,6 +114,7 @@ export const App: React.FC = () => {
   }>({ open: false, provider: 'youtube' });
   const [exitModalOpen, setExitModalOpen] = useState(false);
   const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [platformDrawerOpen, setPlatformDrawerOpen] = useState(false);
 
   const isStreamingLive = telemetry.state === 'live' || telemetry.state === 'starting';
 
@@ -223,7 +225,13 @@ export const App: React.FC = () => {
               (schedule.enabled ? 1 : 0) +
               (smartQueue.entries || []).filter((e) => e.status === 'queued').length
             }
-            onSelectTab={setActiveTab}
+            onSelectTab={(tab) => {
+              if (tab === 'platform-profiles') {
+                setPlatformDrawerOpen(true);
+                return;
+              }
+              setActiveTab(tab);
+            }}
             onSelectControlRoomTab={setControlRoomTab}
             onToggleCollapse={() => setIsSidebarCollapsed((v) => !v)}
             onOpenChannelSettings={() =>
@@ -410,12 +418,12 @@ export const App: React.FC = () => {
       {/* Market-Ready Exit / Quit Studio Confirmation Modal */}
       {exitModalOpen && (
         <div className="fixed inset-0 z-[1200] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 font-sans">
-          <div className="w-full max-w-md rounded-[12px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-[var(--yt-border)] flex items-center justify-between">
+          <div className="w-full max-w-md rounded-2xl bg-[var(--yt-bg-surface)] border border-gray-200 dark:border-gray-700/50 overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700/50 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <LogOut className="w-5 h-5 text-[#FF0000]" />
                 <h3 className="text-[16px] font-semibold text-[var(--yt-text-primary)]">
-                  Exit LocalStreamer Studio?
+                  {translate(uiPreferences.locale, 'modal.exitTitle')}
                 </h3>
               </div>
               <button
@@ -429,24 +437,22 @@ export const App: React.FC = () => {
 
             <div className="p-5 space-y-4">
               {isStreamingLive ? (
-                <div className="p-3.5 rounded-[8px] bg-[#CC0000]/15 border border-[#FF0000]/50 text-[12px] text-[var(--yt-text-primary)] leading-relaxed">
+                <div className="p-3.5 rounded-xl bg-[#CC0000]/15 border border-[#FF0000]/50 text-[12px] text-[var(--yt-text-primary)] leading-relaxed">
                   <strong className="text-[#FF0000] block mb-1 uppercase">
-                    Active Live Broadcast Detected
+                    {translate(uiPreferences.locale, 'modal.exitActiveStreamWarning')}
                   </strong>
-                  You are currently streaming live. Exiting LocalStreamer Studio will cleanly flush
-                  and stop all active RTMP/RTMPS streams before closing.
+                  {translate(uiPreferences.locale, 'modal.exitActiveStreamDesc')}
                 </div>
               ) : (
                 <p className="text-[13px] text-[var(--yt-text-secondary)] leading-relaxed">
-                  Are you sure you want to close LocalStreamer Studio? Your media queue, RTMP
-                  destinations, OAuth accounts, and studio settings are saved automatically.
+                  {translate(uiPreferences.locale, 'modal.exitIdleDesc')}
                 </p>
               )}
 
               {/* Optional System Sleep / Shut Down Shortcuts for Fullscreen / Steam Deck Users */}
-              <div className="pt-2 border-t border-[var(--yt-border)] space-y-2">
+              <div className="pt-2 border-t border-gray-200 dark:border-gray-700/50 space-y-2">
                 <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--yt-text-secondary)]">
-                  System Power Shortcuts
+                  {translate(uiPreferences.locale, 'modal.powerShortcuts')}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -455,10 +461,10 @@ export const App: React.FC = () => {
                       setExitModalOpen(false);
                       executePowerActionNow('sleep');
                     }}
-                    className="px-3 py-2 rounded-[6px] bg-[var(--yt-bg-canvas)] hover:bg-[var(--yt-row-hover)] border border-[var(--yt-border)] text-[12px] text-[var(--yt-text-primary)] flex items-center justify-center gap-2 cursor-pointer transition"
+                    className="px-3 py-2 rounded-xl bg-[var(--yt-bg-canvas)] hover:bg-[var(--yt-row-hover)] border border-gray-200 dark:border-gray-700/50 text-[12px] text-[var(--yt-text-primary)] flex items-center justify-center gap-2 cursor-pointer transition"
                   >
-                    <Moon className="w-3.5 h-3.5 text-[#3EA6FF]" />
-                    <span>Sleep System</span>
+                    <Moon className="w-3.5 h-3.5 text-[#0066ff]" />
+                    <span>{translate(uiPreferences.locale, 'modal.sleepSystem')}</span>
                   </button>
                   <button
                     type="button"
@@ -466,22 +472,22 @@ export const App: React.FC = () => {
                       setExitModalOpen(false);
                       executePowerActionNow('shutdown');
                     }}
-                    className="px-3 py-2 rounded-[6px] bg-[var(--yt-bg-canvas)] hover:bg-[#CC0000]/20 border border-[var(--yt-border)] text-[12px] text-[var(--yt-text-primary)] flex items-center justify-center gap-2 cursor-pointer transition"
+                    className="px-3 py-2 rounded-xl bg-[var(--yt-bg-canvas)] hover:bg-[#CC0000]/20 border border-gray-200 dark:border-gray-700/50 text-[12px] text-[var(--yt-text-primary)] flex items-center justify-center gap-2 cursor-pointer transition"
                   >
                     <Power className="w-3.5 h-3.5 text-[#FF0000]" />
-                    <span>Shut Down OS</span>
+                    <span>{translate(uiPreferences.locale, 'modal.shutdownOs')}</span>
                   </button>
                 </div>
               </div>
             </div>
 
-            <div className="px-5 py-3.5 bg-[var(--yt-bg-header)] border-t border-[var(--yt-border)] flex items-center justify-end gap-2.5">
+            <div className="px-5 py-3.5 bg-[var(--yt-bg-header)] border-t border-gray-200 dark:border-gray-700/50 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setExitModalOpen(false)}
                 className="yt-btn-secondary !text-[13px]"
               >
-                Cancel
+                {translate(uiPreferences.locale, 'modal.cancel')}
               </button>
               <button
                 type="button"
@@ -492,7 +498,11 @@ export const App: React.FC = () => {
                 className="yt-btn-primary bg-[#FF0000] hover:bg-[#CC0000] text-white !text-[13px] flex items-center gap-2"
               >
                 <LogOut className="w-4 h-4" />
-                <span>{isStreamingLive ? 'Stop Stream & Exit Studio' : 'Exit Studio Now'}</span>
+                <span>
+                  {isStreamingLive
+                    ? translate(uiPreferences.locale, 'modal.stopAndExit')
+                    : translate(uiPreferences.locale, 'modal.exitNow')}
+                </span>
               </button>
             </div>
           </div>
@@ -502,12 +512,12 @@ export const App: React.FC = () => {
       {/* Studio Keyboard Shortcuts Reference Modal */}
       {shortcutsModalOpen && (
         <div className="fixed inset-0 z-[1200] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 font-sans">
-          <div className="w-full max-w-lg rounded-[12px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-[var(--yt-border)] flex items-center justify-between">
+          <div className="w-full max-w-lg rounded-2xl bg-[var(--yt-bg-surface)] border border-gray-200 dark:border-gray-700/50 overflow-hidden">
+            <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700/50 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <Keyboard className="w-5 h-5 text-[#3EA6FF]" />
+                <Keyboard className="w-5 h-5 text-[#0066ff]" />
                 <h3 className="text-[16px] font-semibold text-[var(--yt-text-primary)]">
-                  Studio Keyboard Shortcuts
+                  {translate(uiPreferences.locale, 'modal.shortcutsTitle')}
                 </h3>
               </div>
               <button
@@ -530,23 +540,23 @@ export const App: React.FC = () => {
               ].map((item) => (
                 <div
                   key={item.keys}
-                  className="flex items-center justify-between py-2 px-3 rounded-[6px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]"
+                  className="flex items-center justify-between py-2 px-3 rounded-xl bg-[var(--yt-bg-canvas)] border border-gray-200 dark:border-gray-700/50"
                 >
                   <span className="text-[var(--yt-text-primary)]">{item.label}</span>
-                  <kbd className="px-2 py-0.5 rounded bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] font-mono text-[11px] text-[#3EA6FF]">
+                  <kbd className="px-2 py-0.5 rounded bg-[var(--yt-bg-surface)] border border-gray-200 dark:border-gray-700/50 font-mono text-[11px] text-[#0066ff]">
                     {item.keys}
                   </kbd>
                 </div>
               ))}
             </div>
 
-            <div className="px-5 py-3 bg-[var(--yt-bg-header)] border-t border-[var(--yt-border)] flex justify-end">
+            <div className="px-5 py-3 bg-[var(--yt-bg-header)] border-t border-gray-200 dark:border-gray-700/50 flex justify-end">
               <button
                 type="button"
                 onClick={() => setShortcutsModalOpen(false)}
                 className="yt-btn-secondary !text-[13px]"
               >
-                Close
+                {translate(uiPreferences.locale, 'modal.close')}
               </button>
             </div>
           </div>
@@ -563,6 +573,17 @@ export const App: React.FC = () => {
         onConnectWithToken={connectWithAccessToken}
         onStartBrowserOAuth={startOAuthHandshake}
         onUpdateCredentials={updateOAuthCredentials}
+      />
+
+      {/* beeHUB / NovinHub Slide-Over Drawer for Multi-Platform FFmpeg & Layout Profiles */}
+      <PlatformProfilesDrawer
+        isOpen={platformDrawerOpen}
+        onClose={() => setPlatformDrawerOpen(false)}
+        destinations={destinations}
+        layoutProfiles={layoutProfiles}
+        settings={settings}
+        onUpdateDestination={updateDestination}
+        onUpdateSettings={updateSettings}
       />
 
       {/* Studio Toast Micro-Interaction Feedback */}

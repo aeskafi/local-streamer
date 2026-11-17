@@ -74,6 +74,7 @@ import { LivePreviewCanvas } from '../components/hud/LivePreviewCanvas';
 import { AudioVUMeter } from '../components/hud/AudioVUMeter';
 import { normalizeThumbnailDataUrl } from '../lib/thumbnail';
 import { PlaylistManager } from '../components/PlaylistManager';
+import { useI18n } from '../i18n';
 
 interface LiveControlRoomViewProps {
   controlRoomTab: ControlRoomTab;
@@ -263,6 +264,7 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
   onUpdateLayoutProfile,
   onOpenLayoutDesigner,
 }) => {
+  const { t, n } = useI18n();
   const activeLayoutProfile =
     layoutProfiles.find((p) => p.id === activeLayoutProfileId) || layoutProfiles[0];
   const isLayoutOverlayActive = Boolean(
@@ -489,10 +491,10 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
           <div>
             <h1 className="yt-title-page">
               {controlRoomTab === 'media-queue'
-                ? 'Channel content'
+                ? t('studio.title.content')
                 : controlRoomTab === 'stream-health'
-                  ? 'Stream health & diagnostics'
-                  : 'Channel dashboard — Live Control Room'}
+                  ? t('studio.title.health')
+                  : t('studio.title.dashboard')}
             </h1>
             <p className="yt-text-secondary mt-0.5">
               {metadata.title || 'Untitled Broadcast'} • {ytCategoryName}
@@ -502,7 +504,7 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {activeLayoutProfile && (
               <div className="flex items-center gap-1.5 rounded-full bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] px-2.5 py-1 text-xs">
-                <Layers className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                <Layers className="w-3.5 h-3.5 text-[#0066ff]" />
                 {onSelectLayoutProfile && layoutProfiles.length > 1 ? (
                   <select
                     aria-label="Active Scene Layout Profile"
@@ -536,23 +538,23 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                         ),
                       })
                     }
-                    className={`ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition ${
+                    className={`ms-1 px-2 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition ${
                       isLayoutOverlayActive
                         ? 'bg-[#2BA640]/20 text-[#2BA640] border border-[#2BA640]/40'
                         : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
                     }`}
                     title="Toggle burning custom layout, video placement, banner, and real-time chat overlays directly into the outgoing live broadcast stream"
                   >
-                    {isLayoutOverlayActive ? 'OVERLAY ON' : 'RAW COPY'}
+                    {isLayoutOverlayActive ? t('studio.overlayOn') : t('studio.rawCopy')}
                   </button>
                 )}
                 {onOpenLayoutDesigner && (
                   <button
                     type="button"
                     onClick={onOpenLayoutDesigner}
-                    className="ml-0.5 text-[11px] text-[#3EA6FF] hover:underline cursor-pointer font-medium"
+                    className="ms-0.5 text-[11px] text-[#0066ff] hover:underline cursor-pointer font-medium"
                   >
-                    Customize
+                    {t('studio.customize')}
                   </button>
                 )}
               </div>
@@ -570,18 +572,18 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
               onClick={() => onSelectControlRoomTab('stream-details')}
               className="yt-btn-secondary !text-[13px]"
             >
-              <Edit3 className="w-4 h-4 text-[#3EA6FF]" />
-              <span>Edit details</span>
+              <Edit3 className="w-4 h-4 text-[#0066ff]" />
+              <span>{t('studio.editDetails')}</span>
             </button>
 
             <button
               type="button"
               disabled={isSyncing}
               onClick={handleManualSync}
-              className="yt-btn-primary bg-[#3EA6FF] hover:bg-[#3EA6FF]/90 text-[#0D0D0D] !text-[13px] disabled:opacity-50"
+              className="yt-btn-primary bg-[#0066ff] hover:bg-blue-700 text-white !text-[13px] disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? 'Syncing...' : 'Sync metadata'}</span>
+              <span>{isSyncing ? t('studio.syncing') : t('studio.syncMetadata')}</span>
             </button>
 
             <button
@@ -594,7 +596,7 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
               title="Emergency BRB Intermission Slate"
             >
               <AlertOctagon className="w-4 h-4 text-[#FF0000]" />
-              <span className="hidden xl:inline">{brbActive ? 'Resume Live' : 'BRB Slate'}</span>
+              <span className="hidden xl:inline">{brbActive ? t('studio.resumeLive') : t('studio.brbSlate')}</span>
             </button>
           </div>
         </div>
@@ -605,19 +607,19 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
             [
               {
                 id: 'stream-details',
-                label: 'Stream',
+                label: t('studio.tab.stream'),
               },
               {
                 id: 'media-queue',
-                label: `Live & Uploads (${playlist.length})`,
+                label: t('studio.tab.uploads', { count: playlist.length }),
               },
               {
                 id: 'stream-settings',
-                label: 'Stream settings',
+                label: t('studio.tab.settings'),
               },
               {
                 id: 'stream-health',
-                label: `Stream health & logs (${logs.length})`,
+                label: t('studio.tab.health', { count: logs.length }),
               },
             ] as const
           ).map((tab) => {
@@ -629,7 +631,7 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                 onClick={() => onSelectControlRoomTab(tab.id)}
                 className={`h-[48px] px-[16px] border-b-2 text-[14px] leading-[20px] font-medium transition-colors cursor-pointer shrink-0 ${
                   active
-                    ? 'border-[#3EA6FF] text-[#3EA6FF]'
+                    ? 'border-[#0066ff] text-[#0066ff]'
                     : 'border-transparent text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
                 }`}
                 style={{ height: 48 }}
@@ -662,39 +664,39 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
 
             <div className="px-3 py-1.5 rounded-[4px] bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] flex items-center justify-between font-mono text-[11px]">
               <div className="flex items-center gap-2">
-                <span className="text-[var(--yt-text-secondary)]">TIMECODE:</span>
+                <span className="text-[var(--yt-text-secondary)]">{t('studio.timecode')}:</span>
                 <span className="text-[#2BA640] font-bold">{telemetry.outTimeFormatted}</span>
                 <span className="text-[var(--yt-text-secondary)]">/</span>
                 <span className="text-[var(--yt-text-secondary)]">
                   {formatTotalSeconds(telemetry.totalDurationSec)}
                 </span>
               </div>
-              <span className="text-[#3EA6FF] font-bold">
-                {telemetry.progressPercent.toFixed(1)}%
+              <span className="text-[#0066ff] font-bold">
+                {n(telemetry.progressPercent.toFixed(1))}%
               </span>
             </div>
           </div>
 
           {/* Right 8 Cols: YouTube Studio Stream Metadata Summary & Real-Time Mini HUD */}
-          <div className="lg:col-span-8 flex flex-col justify-between bg-[var(--yt-bg-surface)] border border-[var(--yt-border-card)] rounded-[8px] p-5 gap-3">
+          <div className="lg:col-span-8 flex flex-col justify-between bg-[var(--yt-bg-surface)] border border-[var(--yt-border-card)] rounded-xl p-5 gap-3">
             {/* Top Row: Stream Title, Category, Privacy, Latency */}
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--yt-border)] pb-3">
               <div className="min-w-0 flex-1 space-y-2">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <div className="yt-text-secondary">Title</div>
+                    <div className="yt-text-secondary">{t('studio.label.title')}</div>
                     <div className="text-[14px] font-medium text-[var(--yt-text-primary)] truncate mt-0.5">
                       {metadata.title || 'Untitled Broadcast'}
                     </div>
                   </div>
                   <div>
-                    <div className="yt-text-secondary">Category</div>
+                    <div className="yt-text-secondary">{t('studio.label.category')}</div>
                     <div className="text-[13px] text-[var(--yt-text-primary)] truncate mt-0.5">
                       {ytCategoryName} / {metadata.twitchCategoryName || 'Gaming'}
                     </div>
                   </div>
                   <div>
-                    <div className="yt-text-secondary">Privacy &amp; Latency</div>
+                    <div className="yt-text-secondary">{t('studio.label.privacyLatency')}</div>
                     <div className="flex items-center gap-2 text-[13px] text-[var(--yt-text-primary)] capitalize mt-0.5">
                       {metadata.visibility === 'private' ? (
                         <Lock className="w-3.5 h-3.5 text-[var(--yt-text-secondary)]" />
@@ -703,7 +705,7 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
                       )}
                       <span>{metadata.visibility}</span>
                       <span className="text-[var(--yt-text-secondary)]">•</span>
-                      <span className="text-[#3EA6FF] text-[12px]">
+                      <span className="text-[#0066ff] text-[12px]">
                         {latencyPreference === 'ultraLow'
                           ? 'Ultra-low'
                           : latencyPreference === 'low'
@@ -719,36 +721,36 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
             {/* Bottom Row: Compact Telemetry Strip + Dual-Channel Audio VU Meter */}
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-center">
               <div className="xl:col-span-6 grid grid-cols-4 gap-2">
-                <div className="p-2.5 rounded-[6px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
-                  <div className="yt-text-secondary">Bitrate</div>
+                <div className="p-2.5 rounded-xl bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
+                  <div className="yt-text-secondary">{t('studio.label.bitrate')}</div>
                   <div className="text-[16px] font-semibold text-[#2BA640] font-mono mt-0.5">
-                    {telemetry.bitrateKbps.toFixed(0)}{' '}
+                    {n(telemetry.bitrateKbps.toFixed(0))}{' '}
                     <span className="text-[11px] font-normal text-[var(--yt-text-secondary)]">kbps</span>
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-[6px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
-                  <div className="yt-text-secondary">FPS</div>
-                  <div className="text-[16px] font-semibold text-[#3EA6FF] font-mono mt-0.5">
-                    {telemetry.fps.toFixed(1)}
+                <div className="p-2.5 rounded-xl bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
+                  <div className="yt-text-secondary">{t('studio.label.fps')}</div>
+                  <div className="text-[16px] font-semibold text-[#0066ff] font-mono mt-0.5">
+                    {n(telemetry.fps.toFixed(1))}
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-[6px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
-                  <div className="yt-text-secondary">Speed</div>
+                <div className="p-2.5 rounded-xl bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
+                  <div className="yt-text-secondary">{t('studio.label.speed')}</div>
                   <div className="text-[16px] font-semibold text-[var(--yt-text-primary)] font-mono mt-0.5">
-                    {telemetry.speed.toFixed(2)}x
+                    {n(telemetry.speed.toFixed(2))}x
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-[6px] bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
-                  <div className="yt-text-secondary">Dropped</div>
+                <div className="p-2.5 rounded-xl bg-[var(--yt-bg-canvas)] border border-[var(--yt-border)]">
+                  <div className="yt-text-secondary">{t('studio.label.dropped')}</div>
                   <div
                     className={`text-[16px] font-semibold font-mono mt-0.5 ${
                       telemetry.droppedFrames > 0 ? 'text-[#CC0000]' : 'text-[var(--yt-text-primary)]'
                     }`}
                   >
-                    {telemetry.droppedFrames}
+                    {n(telemetry.droppedFrames)}
                   </div>
                 </div>
               </div>

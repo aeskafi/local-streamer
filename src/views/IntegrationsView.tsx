@@ -26,6 +26,7 @@ import {
   OAuthProvider,
   StreamDestination,
 } from '../types/ipc';
+import { useI18n } from '../i18n';
 
 interface IntegrationsViewProps {
   accounts: Record<OAuthProvider, ConnectedAccount>;
@@ -58,6 +59,7 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
   onAddCustomDestination,
   onRemoveDestination,
 }) => {
+  const { t } = useI18n();
   const [connectingProvider, setConnectingProvider] = useState<OAuthProvider | null>(null);
   const [refreshingProvider, setRefreshingProvider] = useState<OAuthProvider | null>(null);
   const [lastAuthUrl, setLastAuthUrl] = useState<string | null>(null);
@@ -105,10 +107,8 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
       <div className="border-b border-[var(--yt-border)] pb-4 flex flex-wrap items-center justify-between gap-4">
         <div className="max-w-3xl">
           <div className="flex items-center gap-2.5">
-            <KeyRound className="w-5 h-5 text-[#3EA6FF]" />
-            <h1 className="yt-title-page">
-              Stream Keys &amp; OAuth 2.0 Account Vault
-            </h1>
+            <KeyRound className="w-5 h-5 text-[#0066ff]" />
+            <h1 className="yt-title-page">{t('integrations.title')}</h1>
           </div>
           <p className="yt-text-secondary mt-1">
             Authenticate YouTube Live and Twitch via the embedded loopback server (
@@ -125,7 +125,7 @@ export const IntegrationsView: React.FC<IntegrationsViewProps> = ({
 
         <div className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-zinc-950/90 border border-zinc-800 text-[13px] text-zinc-200">
           <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          <span>OS Keychain Token Vault Active</span>
+          <span>{t('integrations.vaultActive')}</span>
         </div>
       </div>
 

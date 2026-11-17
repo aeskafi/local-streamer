@@ -33,6 +33,7 @@ import {
   UnifiedChatMessage,
 } from '../types/ipc';
 import { sceneCompositor } from '../lib/sceneCompositor';
+import { useI18n } from '../i18n';
 
 interface LayoutDesignerViewProps {
   layoutProfiles: SceneLayoutProfile[];
@@ -84,6 +85,7 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
   onStopChatAggregator,
   onSendSimulatedChat,
 }) => {
+  const { t } = useI18n();
   const activeProfile =
     layoutProfiles.find((p) => p.id === activeLayoutProfileId) || layoutProfiles[0];
 
@@ -273,25 +275,20 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
       <div className="border-b border-[var(--yt-border)] pb-4 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <Layers className="w-5 h-5 text-[#3EA6FF]" />
-            <h1 className="yt-title-page">
-              Dynamic Scene &amp; Layout Designer + Live Multi-Chat Compositor
-            </h1>
+            <Layers className="w-5 h-5 text-[#0066ff]" />
+            <h1 className="yt-title-page">{t('layout.title')}</h1>
             {burnOverlaysIntoStream ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-medium text-emerald-400">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live Stream Auto-Sync Active
+                {t('layout.liveSyncActive')}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[11px] font-medium text-zinc-400" title="Enable 'Burn Overlays Into Broadcast Stream' in Settings to push layout changes live">
-                Preview Only (Burn-in Off)
+                {t('layout.previewOnly')}
               </span>
             )}
           </div>
-          <p className="yt-text-secondary mt-1">
-            Visually position, scale, and snap Video layers, Unified Chat Overlays (Twitch IRC,
-            YouTube Live &amp; Steam Broadcast), and 9:16 Instagram Live vertical backdrops.
-          </p>
+          <p className="yt-text-secondary mt-1">{t('layout.subtitle')}</p>
         </div>
 
         {/* Aspect Ratio & Preset Switcher */}
@@ -839,7 +836,7 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
             <div className="flex items-center justify-between border-b border-[var(--yt-border)] pb-3">
               <div className="flex items-center gap-2">
                 <MessageSquare className="w-4 h-4 text-[#2BA640]" />
-                <h2 className="yt-title-section">Multi-Platform Chat Aggregator Bus</h2>
+                <h2 className="yt-title-section">{t('layout.chatBusTitle')}</h2>
               </div>
               {chatStatus.running ? (
                 <button
@@ -847,7 +844,7 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
                   onClick={onStopChatAggregator}
                   className="px-3 py-1 rounded-full bg-[#CC0000] text-white text-[11px] font-semibold cursor-pointer"
                 >
-                  Stop Chat Bus
+                  {t('layout.stopChatBus')}
                 </button>
               ) : (
                 <button
@@ -860,9 +857,9 @@ export const LayoutDesignerView: React.FC<LayoutDesignerViewProps> = ({
                       enableDemoPulse,
                     })
                   }
-                  className="px-3 py-1 rounded-full bg-[#2BA640] text-zinc-950 text-[11px] font-bold cursor-pointer"
+                  className="px-3 py-1 rounded-full bg-[#0066ff] hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer"
                 >
-                  Start Live Chat Bus
+                  {t('layout.startChatBus')}
                 </button>
               )}
             </div>

@@ -26,6 +26,7 @@ import {
   StreamDestination,
   TelemetrySnapshot,
 } from '../types/ipc';
+import { useI18n } from '../i18n';
 
 interface BottomActionBarProps {
   playlist: MediaItem[];
@@ -73,6 +74,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
   onCancelPostStreamPower,
   onExecutePostStreamPowerNow,
 }) => {
+  const { t, n } = useI18n();
   const [modalMode, setModalMode] = useState<'start' | 'stop' | null>(null);
 
   const isRunning = telemetry.state === 'live' || telemetry.state === 'starting';
@@ -118,23 +120,28 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
           ) : (
             <div className="text-[12px] text-[var(--yt-text-secondary)] flex items-center gap-3 flex-wrap">
               <span>
-                Queue: <strong className="text-[var(--yt-text-primary)]">{playlist.length} videos</strong>
+                {t('footer.queue')}{' '}
+                <strong className="text-[var(--yt-text-primary)]">
+                  {t('footer.videosCount', { count: playlist.length })}
+                </strong>
               </span>
               <span>•</span>
               <span>
-                Mode: <strong className="text-[#2BA640] uppercase">{playlistMode}</strong>
+                {t('footer.mode')} <strong className="text-[#2BA640] uppercase">{playlistMode}</strong>
               </span>
               <span>•</span>
               <span>
-                Targets:{' '}
-                <strong className="text-[#3EA6FF]">{enabledDestinations.length} enabled</strong>
+                {t('footer.targets')}{' '}
+                <strong className="text-[#0066ff]">
+                  {t('footer.enabledCount', { count: enabledDestinations.length })}
+                </strong>
               </span>
               {onUpdateSettings && (
                 <>
                   <span>•</span>
                   <div className="flex items-center gap-1.5">
                     {activePostAction === 'sleep' ? (
-                      <Moon className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                      <Moon className="w-3.5 h-3.5 text-[#0066ff]" />
                     ) : activePostAction === 'shutdown' ? (
                       <Power className="w-3.5 h-3.5 text-[#FF0000]" />
                     ) : activePostAction === 'quit-app' ? (
@@ -142,7 +149,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
                     ) : (
                       <Timer className="w-3.5 h-3.5 text-[var(--yt-text-secondary)]" />
                     )}
-                    <span>After stream:</span>
+                    <span>{t('footer.afterStream')}</span>
                     <select
                       aria-label="Post-Stream Power Action"
                       value={activePostAction}
@@ -155,16 +162,22 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
                         activePostAction === 'shutdown'
                           ? 'bg-[#CC0000]/15 border-[#FF0000]/50 text-[#FF0000]'
                           : activePostAction === 'sleep'
-                            ? 'bg-[#3EA6FF]/15 border-[#3EA6FF]/50 text-[#3EA6FF]'
+                            ? 'bg-[#0066ff]/15 border-[#0066ff]/50 text-[#0066ff]'
                             : activePostAction === 'quit-app'
                               ? 'bg-[#2BA640]/15 border-[#2BA640]/50 text-[#2BA640]'
                               : 'bg-[var(--yt-bg-surface)] border-[var(--yt-border-card)] text-[var(--yt-text-primary)]'
                       }`}
                     >
-                      <option value="none">Keep Awake</option>
-                      <option value="sleep">Auto Sleep ({activePostDelaySec}s)</option>
-                      <option value="shutdown">Auto Shut Down ({activePostDelaySec}s)</option>
-                      <option value="quit-app">Quit App ({activePostDelaySec}s)</option>
+                      <option value="none">{t('footer.keepAwake')}</option>
+                      <option value="sleep">
+                        {t('footer.autoSleep', { sec: n(activePostDelaySec) })}
+                      </option>
+                      <option value="shutdown">
+                        {t('footer.autoShutdown', { sec: n(activePostDelaySec) })}
+                      </option>
+                      <option value="quit-app">
+                        {t('footer.quitApp', { sec: n(activePostDelaySec) })}
+                      </option>
                     </select>
                   </div>
                 </>
@@ -188,7 +201,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
                 title="Emergency Panic Slate: Seamlessly switch to loopable BRB Intermission Slate"
               >
                 <AlertOctagon className="w-4 h-4 text-[#FF0000]" />
-                <span>{brbActive ? 'Exit BRB Slate' : 'BRB Slate'}</span>
+                <span>{brbActive ? t('footer.exitBrb') : t('studio.brbSlate')}</span>
               </button>
 
               <button
@@ -198,7 +211,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
                 title="Immediate SIGKILL termination"
               >
                 <Skull className="w-4 h-4" />
-                <span>Force Kill</span>
+                <span>{t('footer.forceKill')}</span>
               </button>
 
               <button
@@ -207,7 +220,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
                 className="yt-btn-primary bg-[#CC0000] hover:bg-[#FF0000] text-white"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
-                <span>End Stream</span>
+                <span>{t('footer.endStream')}</span>
               </button>
             </>
           ) : (
@@ -215,17 +228,17 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
               type="button"
               disabled={!canStart}
               onClick={() => setModalMode('start')}
-              className="yt-btn-primary bg-[#FF0000] hover:bg-[#CC0000] disabled:opacity-40 text-white disabled:cursor-not-allowed"
+              className="yt-btn-primary bg-[#0066ff] hover:bg-blue-700 disabled:opacity-40 text-white disabled:cursor-not-allowed"
             >
               {isSyncing ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Syncing Metadata...</span>
+                  <span>{t('footer.syncingMetadata')}</span>
                 </>
               ) : (
                 <>
                   <Play className="w-4 h-4 fill-current" />
-                  <span>Go Live Now</span>
+                  <span>{t('footer.goLiveNow')}</span>
                 </>
               )}
             </button>

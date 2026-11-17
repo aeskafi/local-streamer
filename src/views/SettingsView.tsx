@@ -219,26 +219,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* NOVINHUB / BEEHUB LOCALIZATION & DUAL CALENDAR ENGINE + PLATFORM-SPECIFIC PROFILES */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left 5 Cols: Language, RTL/LTR & Dual Calendar Engine (Gregorian / Jalali) */}
-        <section className="lg:col-span-5 bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+        <section className="lg:col-span-5 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700/50 p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-700/50 pb-3">
             <div className="flex items-center gap-2">
-              <Globe className="w-4 h-4 text-[#3EA6FF]" />
-              <h2 className="text-sm font-semibold text-zinc-100">{t('settings.language')}</h2>
+              <Globe className="w-4 h-4 text-[#0066ff]" />
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('settings.language')}</h2>
             </div>
-            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-[#3EA6FF] uppercase">
+            <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-lg bg-[#0066ff]/10 text-[#0066ff] uppercase font-semibold">
               {uiPreferences.locale === 'fa' ? 'RTL • فارسی' : 'LTR • English'}
             </span>
           </div>
 
-          <p className="text-xs text-zinc-400 leading-relaxed">{t('settings.languageHint')}</p>
+          <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">{t('settings.languageHint')}</p>
 
           <div className="space-y-3">
             {/* Language Switcher */}
             <div>
-              <label className="text-xs font-medium text-zinc-300 block mb-1.5">
+              <label className="text-xs font-medium text-gray-700 dark:text-gray-300 block mb-1.5">
                 {t('settings.language')}
               </label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() =>
@@ -248,14 +248,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       weekStartsOn: 0,
                     })
                   }
-                  className={`p-3 rounded-lg border text-start transition cursor-pointer ${
+                  className={`p-3.5 rounded-xl border text-start transition cursor-pointer ${
                     uiPreferences.locale === 'en'
-                      ? 'bg-[#3EA6FF]/15 border-[#3EA6FF] text-zinc-100'
-                      : 'bg-zinc-950/90 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                      ? 'bg-[#0066ff] text-white border-[#0066ff]'
+                      : 'bg-gray-50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700/50 text-gray-800 dark:text-gray-200 hover:border-[#0066ff]/50'
                   }`}
                 >
                   <div className="text-xs font-semibold">English (LTR)</div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5">Gregorian default • Sun–Sat</div>
+                  <div className={`text-[11px] mt-0.5 ${uiPreferences.locale === 'en' ? 'text-white/80' : 'text-gray-500 dark:text-gray-400'}`}>
+                    Gregorian default • Sun–Sat
+                  </div>
                 </button>
                 <button
                   type="button"
@@ -266,14 +268,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       weekStartsOn: 6,
                     })
                   }
-                  className={`p-3 rounded-lg border text-start transition cursor-pointer ${
+                  className={`p-3.5 rounded-xl border text-start transition cursor-pointer ${
                     uiPreferences.locale === 'fa'
-                      ? 'bg-[#3EA6FF]/15 border-[#3EA6FF] text-zinc-100'
-                      : 'bg-zinc-950/90 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                      ? 'bg-[#0066ff] text-white border-[#0066ff]'
+                      : 'bg-gray-50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700/50 text-gray-800 dark:text-gray-200 hover:border-[#0066ff]/50'
                   }`}
                 >
                   <div className="text-xs font-semibold">فارسی (Persian RTL)</div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5">تقویم جلالی (شمسی) • شنبه تا جمعه</div>
+                  <div className={`text-[11px] mt-0.5 ${uiPreferences.locale === 'fa' ? 'text-white/80' : 'text-gray-500 dark:text-gray-400'}`}>
+                    تقویم جلالی (شمسی) • شنبه تا جمعه
+                  </div>
                 </button>
               </div>
             </div>
@@ -281,8 +285,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {/* Dual Calendar System & Week Starts On */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
-                <label className="text-xs font-medium text-zinc-300 block mb-1.5 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-[#3EA6FF]" />
+                <label className="text-xs font-medium text-gray-700 dark:text-gray-300 block mb-1.5 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-[#0066ff]" />
                   <span>{t('settings.calendar')}</span>
                 </label>
                 <select
@@ -292,7 +296,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       calendarSystem: e.target.value as 'gregorian' | 'jalali',
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700/50 text-xs text-gray-900 dark:text-gray-100 cursor-pointer"
                 >
                   <option value="gregorian">{t('calendar.gregorian')}</option>
                   <option value="jalali">{t('calendar.jalali')}</option>
@@ -300,7 +304,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="text-xs font-medium text-zinc-300 block mb-1.5">
+                <label className="text-xs font-medium text-gray-700 dark:text-gray-300 block mb-1.5">
                   {t('settings.weekStart')}
                 </label>
                 <select
@@ -310,7 +314,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       weekStartsOn: Number(e.target.value) as 0 | 1 | 6,
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-700/50 text-xs text-gray-900 dark:text-gray-100 cursor-pointer"
                 >
                   <option value={6}>{t('settings.saturday')}</option>
                   <option value={0}>{t('settings.sunday')}</option>
@@ -322,15 +326,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </section>
 
         {/* Right 7 Cols: Platform-Specific FFmpeg & Layout Overrides (YouTube 16:9 4K vs Instagram 9:16 Vertical) */}
-        <section className="lg:col-span-7 bg-zinc-900/60 border border-zinc-800/90 rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3">
+        <section className="lg:col-span-7 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700/50 p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 dark:border-gray-700/50 pb-3">
             <div className="flex items-center gap-2">
-              <Tv className="w-4 h-4 text-[#2BA640]" />
-              <h2 className="text-sm font-semibold text-zinc-100">
+              <Tv className="w-4 h-4 text-[#0066ff]" />
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                 {t('settings.platformProfilesTitle')}
               </h2>
             </div>
-            <div className="flex items-center gap-1 rounded-lg bg-zinc-950 border border-zinc-800 p-0.5">
+            <div className="flex items-center gap-1 rounded-xl bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700/50 p-1">
               {(
                 [
                   { id: 'youtube', label: 'YouTube 16:9' },
@@ -344,10 +348,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setSelectedPlatformTab(tab.id)}
-                  className={`px-2.5 py-1 rounded text-[11px] font-semibold transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                     selectedPlatformTab === tab.id
-                      ? 'bg-[#3EA6FF] text-[#0D0D0D]'
-                      : 'text-zinc-400 hover:text-zinc-200'
+                      ? 'bg-[#0066ff] text-white'
+                      : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100'
                   }`}
                 >
                   {tab.label}
@@ -356,24 +360,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <p className="text-xs text-zinc-400 leading-relaxed">
+          <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">
             {t('settings.platformProfilesSubtitle')}
           </p>
 
           {activePlatformDest && (
-            <div className="p-4 rounded-lg bg-zinc-950/90 border border-zinc-800 space-y-3">
+            <div className="p-4 rounded-xl bg-gray-50/70 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-700/50 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   {selectedPlatformTab === 'instagram' ? (
-                    <Smartphone className="w-4 h-4 text-[#E1306C]" />
+                    <Smartphone className="w-4 h-4 text-[#0066ff]" />
                   ) : (
-                    <Tv className="w-4 h-4 text-[#3EA6FF]" />
+                    <Tv className="w-4 h-4 text-[#0066ff]" />
                   )}
-                  <span className="text-xs font-semibold text-zinc-100">
+                  <span className="text-xs font-semibold text-gray-900 dark:text-gray-100">
                     {activePlatformDest.name} ({activePlatformDest.platform.toUpperCase()})
                   </span>
                 </div>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-emerald-400">
+                <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-lg bg-[#0066ff]/10 text-[#0066ff] font-medium">
                   {selectedPlatformTab === 'instagram'
                     ? '9:16 Vertical (1080×1920) • Smart Blur Padding'
                     : selectedPlatformTab === 'youtube'
@@ -384,7 +388,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-medium text-zinc-300 block mb-1">
+                  <label className="text-xs font-medium text-gray-700 dark:text-gray-300 block mb-1">
                     Assigned Scene Layout Profile (Aspect &amp; Padding)
                   </label>
                   <select
@@ -394,7 +398,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         layoutProfileId: e.target.value || undefined,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-100 cursor-pointer"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700/50 text-xs text-gray-900 dark:text-gray-100 cursor-pointer"
                   >
                     <option value="">Follow Active Studio Layout</option>
                     {layoutProfiles.map((lp) => (
@@ -406,7 +410,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-xs font-medium text-zinc-300 block mb-1">
+                  <label className="text-xs font-medium text-gray-700 dark:text-gray-300 block mb-1">
                     Recommended Platform Bitrate Preset
                   </label>
                   <div className="flex items-center gap-2">
@@ -441,7 +445,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           });
                         }
                       }}
-                      className="w-full px-3 py-2 rounded-lg bg-[#3EA6FF]/15 hover:bg-[#3EA6FF]/25 border border-[#3EA6FF]/50 text-xs font-semibold text-[#3EA6FF] cursor-pointer transition"
+                      className="w-full px-3 py-2 rounded-xl bg-[#0066ff] hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer transition"
                     >
                       {selectedPlatformTab === 'instagram'
                         ? 'Apply Instagram 9:16 Vertical + 4,500 kbps Preset'

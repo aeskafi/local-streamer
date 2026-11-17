@@ -1,24 +1,27 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
 @layer base {
   :root,
   [data-theme="dark"] {
     color-scheme: dark;
-    /* YouTube Studio Dark Theme Tokens */
+    /* beeHUB + YouTube Studio Dark Theme Tokens */
     --yt-bg-canvas: #1F1F1F;
     --yt-bg-header: #282828;
     --yt-bg-sidebar: #282828;
     --yt-bg-surface: #212121;
     --yt-bg-elevated: #282828;
     --yt-bg-input: #161616;
-    --yt-row-hover: rgba(255, 255, 255, 0.08);
-    --yt-active-item: rgba(255, 255, 255, 0.1);
-    --yt-border: rgba(255, 255, 255, 0.12);
-    --yt-border-card: rgba(255, 255, 255, 0.1);
+    --yt-row-hover: rgba(255, 255, 255, 0.06);
+    --yt-active-item: rgba(0, 102, 255, 0.14);
+    --yt-border: rgba(255, 255, 255, 0.10);
+    --yt-border-card: rgba(255, 255, 255, 0.08);
     --yt-text-primary: #FFFFFF;
     --yt-text-secondary: #AAAAAA;
     --yt-red: #FF0000;
-    --yt-blue: #3EA6FF;
+    --yt-blue: #0066ff;
+    --beehub-brand: #0066ff;
     --yt-green: #2BA640;
     --yt-danger: #CC0000;
 
@@ -32,7 +35,7 @@
 
   [data-theme="light"] {
     color-scheme: light;
-    /* YouTube Studio Light Theme Tokens */
+    /* beeHUB + YouTube Studio Light Theme Tokens */
     --yt-bg-canvas: #F9F9F9;
     --yt-bg-header: #FFFFFF;
     --yt-bg-sidebar: #FFFFFF;
@@ -40,13 +43,14 @@
     --yt-bg-elevated: #F4F4F4;
     --yt-bg-input: #FFFFFF;
     --yt-row-hover: rgba(0, 0, 0, 0.04);
-    --yt-active-item: rgba(0, 0, 0, 0.06);
-    --yt-border: #E5E5E5;
-    --yt-border-card: #E5E5E5;
+    --yt-active-item: rgba(0, 102, 255, 0.10);
+    --yt-border: #E5E7EB;
+    --yt-border-card: #E5E7EB;
     --yt-text-primary: #0D0D0D;
     --yt-text-secondary: #606060;
     --yt-red: #FF0000;
-    --yt-blue: #065FD4;
+    --yt-blue: #0066ff;
+    --beehub-brand: #0066ff;
     --yt-green: #2BA640;
     --yt-danger: #CC0000;
 
@@ -67,10 +71,14 @@
     color: var(--yt-text-primary);
     transition: background-color 0.15s ease, color 0.15s ease;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-variant-numeric: tabular-nums;
   }
 
   code, pre, .font-mono {
     font-family: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -145,14 +153,14 @@
 .yt-card {
   background-color: var(--yt-bg-surface);
   border: 1px solid var(--yt-border-card);
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 24px;
 }
 
 .yt-card-Flush {
   background-color: var(--yt-bg-surface);
   border: 1px solid var(--yt-border-card);
-  border-radius: 8px;
+  border-radius: 12px;
 }
 
 .yt-divider {
@@ -450,11 +458,17 @@
   background: rgba(170, 170, 170, 0.5);
 }
 
-/* ---- Persian (fa) locale: RTL-friendly font stack ----
-   Vazirmatn is used when installed on the host; otherwise common Arabic-script system fonts are used. */
-html[lang='fa'] body {
-  font-family: Vazirmatn, "Noto Sans Arabic", "Noto Naskh Arabic", "Segoe UI", Tahoma, "DejaVu Sans", sans-serif;
-  line-height: 20px;
+/* ---- Persian (fa) locale: RTL-friendly font stack (beeHUB Standard) ----
+   Vazirmatn is applied whenever the UI switches to Persian (RTL), with crisp tabular digits. */
+html[lang='fa'] body,
+html[dir='rtl'] body,
+html[lang='fa'] *,
+html[dir='rtl'] * {
+  font-family: 'Vazirmatn', "Noto Sans Arabic", "Noto Naskh Arabic", "Segoe UI", Tahoma, "DejaVu Sans", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Keep technical readouts (timecodes, commands, keys) left-to-right inside RTL layouts. */
@@ -463,6 +477,8 @@ html[dir='rtl'] code,
 html[dir='rtl'] kbd,
 html[dir='rtl'] input[type='datetime-local'],
 html[dir='rtl'] input[type='time'] {
+  font-family: "Roboto Mono", 'Vazirmatn', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   direction: ltr;
   unicode-bidi: isolate;
+  font-variant-numeric: tabular-nums;
 }

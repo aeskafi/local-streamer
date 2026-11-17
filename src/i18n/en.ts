@@ -28,11 +28,91 @@ export const en = {
   'header.endStream': 'End Stream',
   'header.language': 'Language',
   'header.next': 'NEXT',
+  'header.controlRoom': 'Control Room',
+  'header.health': 'HEALTH',
+  'header.uploadVideos': 'Upload videos',
+  'header.uploadVideosDesc': 'Add local MP4/MKV to queue',
+  'header.goLiveMenu': 'Go live',
+  'header.goLiveMenuDesc': 'Start RTMP multi-stream broadcast',
+  'header.scheduleBroadcast': 'Schedule broadcast',
+  'header.scheduleBroadcastDesc': 'Arm automated playout timer',
+  'header.state.ready': 'READY',
+  'header.state.live': 'LIVE',
+  'header.state.syncing': 'SYNCING',
+  'header.state.ended': 'ENDED',
+  'header.state.error': 'ERROR',
+  'header.health.noData': 'NO DATA',
+  'header.health.excellent': 'EXCELLENT',
+  'header.health.good': 'GOOD',
+  'header.health.degraded': 'DEGRADED',
 
-  // Scheduler tabs
+  // Control Room & Dashboard
+  'studio.title.dashboard': 'Channel dashboard — Live Control Room',
+  'studio.title.content': 'Channel content',
+  'studio.title.health': 'Stream health & diagnostics',
+  'studio.tab.stream': 'Stream',
+  'studio.tab.uploads': 'Live & Uploads ({count})',
+  'studio.tab.settings': 'Stream settings',
+  'studio.tab.health': 'Stream health & logs ({count})',
+  'studio.editDetails': 'Edit details',
+  'studio.syncMetadata': 'Sync metadata',
+  'studio.syncing': 'Syncing...',
+  'studio.brbSlate': 'BRB Slate',
+  'studio.resumeLive': 'Resume Live',
+  'studio.customize': 'Customize',
+  'studio.overlayOn': 'OVERLAY ON',
+  'studio.rawCopy': 'RAW COPY',
+  'studio.timecode': 'TIMECODE',
+  'studio.label.title': 'Title',
+  'studio.label.category': 'Category',
+  'studio.label.privacyLatency': 'Privacy & Latency',
+  'studio.label.bitrate': 'Bitrate',
+  'studio.label.fps': 'FPS',
+  'studio.label.speed': 'Speed',
+  'studio.label.dropped': 'Dropped',
+
+  // Bottom Action Bar & Modals
+  'footer.queue': 'Queue:',
+  'footer.videosCount': '{count} videos',
+  'footer.mode': 'Mode:',
+  'footer.targets': 'Targets:',
+  'footer.enabledCount': '{count} enabled',
+  'footer.afterStream': 'After stream:',
+  'footer.keepAwake': 'Keep Awake',
+  'footer.autoSleep': 'Auto Sleep ({sec}s)',
+  'footer.autoShutdown': 'Auto Shut Down ({sec}s)',
+  'footer.quitApp': 'Quit App ({sec}s)',
+  'footer.exitBrb': 'Exit BRB Slate',
+  'footer.forceKill': 'Force Kill',
+  'footer.endStream': 'End Stream',
+  'footer.goLiveNow': 'Go Live Now',
+  'footer.syncingMetadata': 'Syncing Metadata...',
+
+  // Exit & Shortcuts Modals
+  'modal.exitTitle': 'Exit LocalStreamer Studio?',
+  'modal.exitActiveStreamWarning': 'Active Live Broadcast Detected',
+  'modal.exitActiveStreamDesc':
+    'You are currently streaming live. Exiting LocalStreamer Studio will cleanly flush and stop all active RTMP/RTMPS streams before closing.',
+  'modal.exitIdleDesc':
+    'Are you sure you want to close LocalStreamer Studio? Your media queue, RTMP destinations, OAuth accounts, and studio settings are saved automatically.',
+  'modal.powerShortcuts': 'System Power Shortcuts',
+  'modal.sleepSystem': 'Sleep System',
+  'modal.shutdownOs': 'Shut Down OS',
+  'modal.cancel': 'Cancel',
+  'modal.close': 'Close',
+  'modal.stopAndExit': 'Stop Stream & Exit Studio',
+  'modal.exitNow': 'Exit Studio Now',
+  'modal.shortcutsTitle': 'Studio Keyboard Shortcuts',
+
+  // Scheduler tabs & header
   'sched.tab.queue': 'Smart Queue',
   'sched.tab.calendar': 'Content Calendar',
   'sched.tab.slots': 'One-off Broadcasts',
+  'sched.armedCount': '{count} Armed',
+  'sched.standby': 'Standby',
+  'sched.dailyShowBtn': '+ Daily Show',
+  'sched.mobileSlotBtn': '+ 9:16 Mobile Slot',
+  'sched.scheduleSlotBtn': 'Schedule Broadcast Slot',
 
   // Smart Queue
   'queue.title': 'Smart Queue',
@@ -92,7 +172,26 @@ export const en = {
   'calendar.dayFull': 'No free slot on that day.',
   'calendar.selectedDay': 'Selected day',
 
-  // Settings
+  // Layout Designer & Chat
+  'layout.title': 'Dynamic Scene & Layout Designer + Live Multi-Chat Compositor',
+  'layout.subtitle':
+    'Visually position, scale, and snap Video layers, Unified Chat Overlays (Twitch IRC, YouTube Live & Steam Broadcast), and 9:16 Instagram Live vertical backdrops.',
+  'layout.liveSyncActive': 'Live Stream Auto-Sync Active',
+  'layout.previewOnly': 'Preview Only (Burn-in Off)',
+  'layout.chatBusTitle': 'Multi-Platform Chat Aggregator Bus',
+  'layout.startChatBus': 'Start Live Chat Bus',
+  'layout.stopChatBus': 'Stop Chat Bus',
+
+  // Broadcast Hub & Metadata
+  'hub.title': 'Subtitles, Metadata & Multi-Platform Sync Hub',
+  'hub.subtitle':
+    'Centralized broadcast title, Markdown description, 16:9 key-art thumbnail, and Twitch/YouTube category synchronization.',
+
+  // Integrations & Stream Keys
+  'integrations.title': 'Stream Keys & OAuth 2.0 Account Vault',
+  'integrations.vaultActive': 'OS Keychain Token Vault Active',
+
+  // Settings & Platform Profiles Drawer
   'settings.title': 'Studio Settings — FFmpeg Engine, Hardware & Audio',
   'settings.language': 'Language & Region',
   'settings.languageHint': 'Switches the interface language and layout direction.',
@@ -106,6 +205,12 @@ export const en = {
   'settings.platformProfilesTitle': 'Platform-Specific FFmpeg & Layout Profiles',
   'settings.platformProfilesSubtitle':
     'Assign per-platform aspect ratios (e.g., Instagram 9:16 vertical padding vs. YouTube 16:9 4K) and one-click CBR presets.',
+  'settings.aspectAndFraming': 'Aspect Ratio & Framing',
+  'settings.targetVideoBitrate': 'Target Video Bitrate (kbps)',
+  'settings.sceneLayoutProfile': 'Scene & Overlay Layout Profile',
+  'settings.smartBlurPadding': 'Smart 9:16 Blurred Background Padding (Instagram / Mobile)',
+  'settings.burnLiveOverlays': 'Burn Real-Time Chat & Banner Overlays Into Stream',
+  'settings.applyProfileOverrides': 'Apply Profile Overrides',
 
   // Analytics & Stream Health
   'analytics.title': 'Channel Analytics & Stream Health',
@@ -114,6 +219,15 @@ export const en = {
   'analytics.cpuUsage': 'Local CPU Load',
   'analytics.ramUsage': 'Studio Memory (RAM)',
   'analytics.droppedFrames': 'Dropped Frames & Stability',
+  'analytics.exportJson': 'Export JSON',
+  'analytics.clearHistory': 'Clear history',
+  'analytics.tab.overview': 'Overview',
+  'analytics.tab.content': 'Content',
+  'analytics.tab.realtime': 'Realtime telemetry',
+  'analytics.kpi.watchTime': 'Watch / Stream time',
+  'analytics.kpi.successRate': 'Delivery success rate',
+  'analytics.kpi.bandwidth': 'Total egress bandwidth',
+  'analytics.kpi.avgBitrate': 'Average stream bitrate',
 } as const;
 
 export type TranslationKey = keyof typeof en;

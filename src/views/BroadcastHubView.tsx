@@ -29,6 +29,7 @@ import {
   StreamVisibility,
   TwitchCategoryOption,
 } from '../types/ipc';
+import { useI18n } from '../i18n';
 
 interface BroadcastHubViewProps {
   metadata: BroadcastMetadata;
@@ -103,6 +104,7 @@ export const BroadcastHubView: React.FC<BroadcastHubViewProps> = ({
   onSyncMetadataNow,
   onSearchTwitchCategories,
 }) => {
+  const { t } = useI18n();
   const [presetNameInput, setPresetNameInput] = useState('');
   const [selectedPresetId, setSelectedPresetId] = useState('');
   const [markdownPreview, setMarkdownPreview] = useState(false);
@@ -184,15 +186,10 @@ export const BroadcastHubView: React.FC<BroadcastHubViewProps> = ({
       <div className="border-b border-[var(--yt-border)] pb-4 flex flex-wrap items-center justify-between gap-4">
         <div className="max-w-3xl">
           <div className="flex items-center gap-2.5">
-            <Sparkles className="w-5 h-5 text-[#3EA6FF]" />
-            <h1 className="yt-title-page">
-              Subtitles &amp; Broadcast Metadata Hub
-            </h1>
+            <Sparkles className="w-5 h-5 text-[#0066ff]" />
+            <h1 className="yt-title-page">{t('hub.title')}</h1>
           </div>
-          <p className="yt-text-secondary mt-1">
-            Configure stream titles, Markdown descriptions, custom 16:9 thumbnails, and platform
-            categories. Pushes live to YouTube Data API v3 and Twitch Helix during the Pre-Flight hook.
-          </p>
+          <p className="yt-text-secondary mt-1">{t('hub.subtitle')}</p>
         </div>
 
         {/* Metadata Preset Template Selector & Saver */}

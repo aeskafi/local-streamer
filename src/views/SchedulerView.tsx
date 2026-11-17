@@ -482,16 +482,16 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
         <div className="pb-4 flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5">
-              <CalendarClock className="w-5 h-5 text-[#3EA6FF]" />
+              <CalendarClock className="w-5 h-5 text-[#0066ff]" />
               <h1 className="yt-title-page">{t('nav.schedule')}</h1>
               {armedCount > 0 ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-semibold text-emerald-400">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-semibold text-emerald-500 dark:text-emerald-400">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  {armedCount} Armed
+                  {t('sched.armedCount', { count: armedCount })}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-800 border border-zinc-700 text-[11px] font-medium text-zinc-400">
-                  Standby
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700/50 text-[11px] font-medium text-gray-500 dark:text-gray-400">
+                  {t('sched.standby')}
                 </span>
               )}
             </div>
@@ -506,11 +506,11 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                 setSchedulerTab('advanced');
                 openNewSlotComposer('daily-show');
               }}
-              className="yt-btn-secondary !text-xs flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-xl bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 border border-gray-200 dark:border-gray-700/50 text-xs font-medium text-gray-700 dark:text-gray-200 flex items-center gap-1.5 cursor-pointer transition"
               title="Create a recurring daily 16:9 show"
             >
-              <Repeat className="w-3.5 h-3.5 text-[#3EA6FF]" />
-              <span>+ Daily Show</span>
+              <Repeat className="w-3.5 h-3.5 text-[#0066ff]" />
+              <span>{t('sched.dailyShowBtn')}</span>
             </button>
             <button
               type="button"
@@ -518,11 +518,11 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                 setSchedulerTab('advanced');
                 openNewSlotComposer('vertical-drop');
               }}
-              className="yt-btn-secondary !text-xs flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-xl bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 border border-gray-200 dark:border-gray-700/50 text-xs font-medium text-gray-700 dark:text-gray-200 flex items-center gap-1.5 cursor-pointer transition"
               title="Create a 9:16 vertical Instagram Live scheduled slot"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#E1306C]" />
-              <span>+ 9:16 Mobile Slot</span>
+              <span>{t('sched.mobileSlotBtn')}</span>
             </button>
             <button
               type="button"
@@ -530,10 +530,10 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
                 setSchedulerTab('advanced');
                 openNewSlotComposer();
               }}
-              className="yt-btn-primary bg-[#3EA6FF] hover:bg-[#3EA6FF]/90 text-[#0D0D0D] !text-xs font-semibold flex items-center gap-1.5"
+              className="px-4 py-2 rounded-xl bg-[#0066ff] hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
             >
               <Plus className="w-4 h-4" />
-              <span>Schedule Broadcast Slot</span>
+              <span>{t('sched.scheduleSlotBtn')}</span>
             </button>
           </div>
         </div>
@@ -545,13 +545,13 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
             onClick={() => setSchedulerTab('smart-queue')}
             className={`h-[48px] px-[16px] text-[13px] font-semibold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
               schedulerTab === 'smart-queue'
-                ? 'border-[#3EA6FF] text-[#3EA6FF]'
-                : 'border-transparent text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
+                ? 'border-[#0066ff] text-[#0066ff]'
+                : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100'
             }`}
           >
             <ListOrdered className="w-4 h-4" />
             <span>{t('sched.tab.queue')}</span>
-            <span className="px-1.5 py-0.2 rounded-full bg-[#3EA6FF]/15 text-[#3EA6FF] text-[11px] font-mono">
+            <span className="px-2 py-0.5 rounded-lg bg-[#0066ff]/10 text-[#0066ff] text-[11px] font-mono">
               {(smartQueue.entries || []).filter((e) => e.status === 'queued').length}
             </span>
           </button>
@@ -561,13 +561,13 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
             onClick={() => setSchedulerTab('calendar')}
             className={`h-[48px] px-[16px] text-[13px] font-semibold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
               schedulerTab === 'calendar'
-                ? 'border-[#3EA6FF] text-[#3EA6FF]'
-                : 'border-transparent text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
+                ? 'border-[#0066ff] text-[#0066ff]'
+                : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100'
             }`}
           >
             <Calendar className="w-4 h-4" />
             <span>{t('sched.tab.calendar')}</span>
-            <span className="px-1.5 py-0.2 rounded-full bg-[var(--yt-bg-surface)] border border-[var(--yt-border)] text-[var(--yt-text-secondary)] text-[10px] uppercase">
+            <span className="px-2 py-0.5 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700/50 text-gray-600 dark:text-gray-300 text-[10px] uppercase">
               {uiPreferences.calendarSystem}
             </span>
           </button>
@@ -577,8 +577,8 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
             onClick={() => setSchedulerTab('advanced')}
             className={`h-[48px] px-[16px] text-[13px] font-semibold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
               schedulerTab === 'advanced'
-                ? 'border-[#3EA6FF] text-[#3EA6FF]'
-                : 'border-transparent text-[var(--yt-text-secondary)] hover:text-[var(--yt-text-primary)]'
+                ? 'border-[#0066ff] text-[#0066ff]'
+                : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100'
             }`}
           >
             <Clock className="w-4 h-4" />

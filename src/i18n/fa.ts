@@ -26,11 +26,91 @@ export const fa: Record<TranslationKey, string> = {
   'header.endStream': 'پایان پخش',
   'header.language': 'زبان',
   'header.next': 'بعدی',
+  'header.controlRoom': 'اتاق فرمان زنده',
+  'header.health': 'وضعیت',
+  'header.uploadVideos': 'بارگذاری ویدیوها',
+  'header.uploadVideosDesc': 'افزودن فایل‌های MP4/MKV به صف پخش',
+  'header.goLiveMenu': 'شروع پخش زنده',
+  'header.goLiveMenuDesc': 'آغاز پخش هم‌زمان چندسکویی RTMP',
+  'header.scheduleBroadcast': 'زمان‌بندی پخش',
+  'header.scheduleBroadcastDesc': 'تنظیم تایمر خودکار پخش زنده',
+  'header.state.ready': 'آماده',
+  'header.state.live': 'پخش زنده',
+  'header.state.syncing': 'همگام‌سازی',
+  'header.state.ended': 'پایان‌یافته',
+  'header.state.error': 'خطا',
+  'header.health.noData': 'بدون داده',
+  'header.health.excellent': 'عالی',
+  'header.health.good': 'مطلوب',
+  'header.health.degraded': 'ناپایدار',
 
-  // Scheduler tabs
+  // Control Room & Dashboard
+  'studio.title.dashboard': 'داشبورد کانال — اتاق فرمان پخش زنده',
+  'studio.title.content': 'محتوای کانال و صف رسانه',
+  'studio.title.health': 'سلامت پخش و عیب‌یابی لحظه‌ای',
+  'studio.tab.stream': 'پخش زنده',
+  'studio.tab.uploads': 'ویدیوها و صف پخش ({count})',
+  'studio.tab.settings': 'تنظیمات پخش و RTMP',
+  'studio.tab.health': 'سلامت پخش و گزارش‌ها ({count})',
+  'studio.editDetails': 'ویرایش جزئیات',
+  'studio.syncMetadata': 'همگام‌سازی فراداده',
+  'studio.syncing': 'در حال همگام‌سازی...',
+  'studio.brbSlate': 'وقفه BRB',
+  'studio.resumeLive': 'ادامه پخش زنده',
+  'studio.customize': 'سفارشی‌سازی',
+  'studio.overlayOn': 'اورلی فعال',
+  'studio.rawCopy': 'کپی مستقیم',
+  'studio.timecode': 'کد زمانی',
+  'studio.label.title': 'عنوان پخش',
+  'studio.label.category': 'دسته‌بندی',
+  'studio.label.privacyLatency': 'حریم خصوصی و تأخیر',
+  'studio.label.bitrate': 'بیت‌ریت',
+  'studio.label.fps': 'نرخ فریم',
+  'studio.label.speed': 'سرعت',
+  'studio.label.dropped': 'فریم افتاده',
+
+  // Bottom Action Bar & Modals
+  'footer.queue': 'صف پخش:',
+  'footer.videosCount': '{count} ویدیو',
+  'footer.mode': 'حالت پخش:',
+  'footer.targets': 'مقصدها:',
+  'footer.enabledCount': '{count} فعال',
+  'footer.afterStream': 'پس از پایان پخش:',
+  'footer.keepAwake': 'بیدار ماندن سیستم',
+  'footer.autoSleep': 'خواب خودکار ({sec} ثانیه)',
+  'footer.autoShutdown': 'خاموش شدن خودکار ({sec} ثانیه)',
+  'footer.quitApp': 'خروج از برنامه ({sec} ثانیه)',
+  'footer.exitBrb': 'خروج از حالت BRB',
+  'footer.forceKill': 'توقف اضطراری',
+  'footer.endStream': 'پایان پخش زنده',
+  'footer.goLiveNow': 'شروع پخش زنده',
+  'footer.syncingMetadata': 'همگام‌سازی فراداده...',
+
+  // Exit & Shortcuts Modals
+  'modal.exitTitle': 'خروج از استودیو LocalStreamer؟',
+  'modal.exitActiveStreamWarning': 'پخش زنده فعال شناسایی شد',
+  'modal.exitActiveStreamDesc':
+    'شما در حال پخش زنده هستید. با خروج از استودیو، تمام جریان‌های RTMP/RTMPS به‌صورت ایمن متوقف و بسته می‌شوند.',
+  'modal.exitIdleDesc':
+    'آیا از بستن استودیو LocalStreamer مطمئن هستید؟ صف ویدیوها، مقصدهای RTMP، حساب‌های OAuth و تنظیمات شما خودکار ذخیره شده‌اند.',
+  'modal.powerShortcuts': 'میانبرهای مدیریت انرژی سیستم',
+  'modal.sleepSystem': 'حالت خواب سیستم',
+  'modal.shutdownOs': 'خاموش کردن سیستم‌عامل',
+  'modal.cancel': 'انصراف',
+  'modal.close': 'بستن',
+  'modal.stopAndExit': 'توقف پخش و خروج از استودیو',
+  'modal.exitNow': 'خروج از استودیو',
+  'modal.shortcutsTitle': 'میانبرهای صفحه‌کلید استودیو',
+
+  // Scheduler tabs & header
   'sched.tab.queue': 'صف هوشمند',
   'sched.tab.calendar': 'تقویم محتوا',
   'sched.tab.slots': 'پخش‌های تکی',
+  'sched.armedCount': '{count} زمان‌بندی فعال',
+  'sched.standby': 'آماده‌باش',
+  'sched.dailyShowBtn': '+ برنامه روزانه',
+  'sched.mobileSlotBtn': '+ نوبت عمودی ۹:۱۶',
+  'sched.scheduleSlotBtn': 'زمان‌بندی نوبت پخش جدید',
 
   // Smart Queue
   'queue.title': 'صف هوشمند',
@@ -90,7 +170,26 @@ export const fa: Record<TranslationKey, string> = {
   'calendar.dayFull': 'در آن روز بازه خالی وجود ندارد.',
   'calendar.selectedDay': 'روز انتخاب‌شده',
 
-  // Settings
+  // Layout Designer & Chat
+  'layout.title': 'طراح صحنه و چیدمان پویا + ترکیب‌کننده چت زنده چندسکویی',
+  'layout.subtitle':
+    'لایه‌های ویدیو، جعبه چت یکپارچه (Twitch، YouTube و Steam) و پس‌زمینه عمودی ۹:۱۶ اینستاگرام را به‌صورت زنده جابه‌جا و تنظیم کنید.',
+  'layout.liveSyncActive': 'همگام‌سازی زنده با جریان پخش فعال است',
+  'layout.previewOnly': 'فقط پیش‌نمایش (ثبت روی ویدیو غیرفعال)',
+  'layout.chatBusTitle': 'گذرگاه یکپارچه چت زنده چندسکویی',
+  'layout.startChatBus': 'شروع دریافت چت زنده',
+  'layout.stopChatBus': 'توقف چت زنده',
+
+  // Broadcast Hub & Metadata
+  'hub.title': 'مرکز فراداده، زیرنویس و همگام‌سازی چندسکویی',
+  'hub.subtitle':
+    'مدیریت یکپارچه عنوان پخش، توضیحات Markdown، تصویر شاخص ۱۶:۹ و دسته‌بندی‌های YouTube و Twitch.',
+
+  // Integrations & Stream Keys
+  'integrations.title': 'کلیدهای پخش RTMP و گاوصندوق حساب‌های OAuth 2.0',
+  'integrations.vaultActive': 'گاوصندوق رمزنگاری‌شده سیستم‌عامل فعال است',
+
+  // Settings & Platform Profiles Drawer
   'settings.title': 'تنظیمات استودیو — موتور FFmpeg، سخت‌افزار و صدا',
   'settings.language': 'زبان و منطقه',
   'settings.languageHint': 'زبان رابط و جهت چیدمان را تغییر می‌دهد.',
@@ -104,6 +203,12 @@ export const fa: Record<TranslationKey, string> = {
   'settings.platformProfilesTitle': 'پروفایل‌های اختصاصی FFmpeg و چیدمان هر پلتفرم',
   'settings.platformProfilesSubtitle':
     'تنظیم نسبت تصویر اختصاصی هر پلتفرم (مانند اینستاگرام ۹:۱۶ عمودی در برابر یوتیوب ۱۶:۹ 4K) و بیت‌ریت پیشنهادی.',
+  'settings.aspectAndFraming': 'نسبت تصویر و کادربندی',
+  'settings.targetVideoBitrate': 'بیت‌ریت ویدیوی هدف (kbps)',
+  'settings.sceneLayoutProfile': 'پروفایل چیدمان صحنه و اورلی',
+  'settings.smartBlurPadding': 'حاشیه تار هوشمند ۹:۱۶ (مخصوص اینستاگرام و موبایل)',
+  'settings.burnLiveOverlays': 'ثبت زنده چت و بنرها روی ویدیوی خروجی',
+  'settings.applyProfileOverrides': 'اعمال تنظیمات پروفایل',
 
   // Analytics & Stream Health
   'analytics.title': 'تحلیل کانال و سلامت پخش',
@@ -112,4 +217,13 @@ export const fa: Record<TranslationKey, string> = {
   'analytics.cpuUsage': 'بار پردازنده محلی (CPU)',
   'analytics.ramUsage': 'حافظه استودیو (RAM)',
   'analytics.droppedFrames': 'فریم‌های افتاده و پایداری',
+  'analytics.exportJson': 'خروجی JSON',
+  'analytics.clearHistory': 'پاک کردن تاریخچه',
+  'analytics.tab.overview': 'نمای کلی',
+  'analytics.tab.content': 'محتوا',
+  'analytics.tab.realtime': 'تله‌متری لحظه‌ای',
+  'analytics.kpi.watchTime': 'مجموع زمان پخش زنده',
+  'analytics.kpi.successRate': 'نرخ موفقیت ارسال',
+  'analytics.kpi.bandwidth': 'مجموع پهنای باند ارسالی',
+  'analytics.kpi.avgBitrate': 'میانگین بیت‌ریت پخش',
 };
