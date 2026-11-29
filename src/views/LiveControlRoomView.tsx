@@ -53,6 +53,7 @@ import {
   ConnectedAccount,
   ControlRoomTab,
   GlobalEngineSettings,
+  InspectRemoteUrlResult,
   LogEntry,
   MediaItem,
   MetadataPreset,
@@ -62,6 +63,7 @@ import {
   PostStreamPowerAction,
   PreFlightSyncResult,
   PreviewFramePayload,
+  RemoteMediaImportProgress,
   SceneLayoutProfile,
   ScheduleConfig,
   StreamDestination,
@@ -100,6 +102,19 @@ interface LiveControlRoomViewProps {
   onAddViaDialog: () => void;
   onDropFiles: (files: FileList | File[]) => void;
   onAddByPath: (rawPath: string) => void;
+  onInspectRemoteUrl?: (url: string) => Promise<InspectRemoteUrlResult>;
+  onImportRemoteMedia?: (
+    entries: Array<{
+      url: string;
+      title?: string;
+      youtubeVideoId?: string;
+      youtubePlaylistId?: string;
+      thumbnailUrl?: string;
+      durationSec?: number;
+    }>,
+    mode: 'cache' | 'direct'
+  ) => Promise<{ ok: boolean; errors: string[] }>;
+  remoteImportProgress?: RemoteMediaImportProgress | null;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onRemove: (id: string) => void;
   onChangeMode: (mode: PlaylistMode) => void;
@@ -235,6 +250,9 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
   onAddViaDialog,
   onDropFiles,
   onAddByPath,
+  onInspectRemoteUrl,
+  onImportRemoteMedia,
+  remoteImportProgress,
   onReorder,
   onRemove,
   onChangeMode,
@@ -2157,6 +2175,9 @@ export const LiveControlRoomView: React.FC<LiveControlRoomViewProps> = ({
               onAddViaDialog={onAddViaDialog}
               onDropFiles={onDropFiles}
               onAddByPath={onAddByPath}
+              onInspectRemoteUrl={onInspectRemoteUrl}
+              onImportRemoteMedia={onImportRemoteMedia}
+              remoteImportProgress={remoteImportProgress}
               onReorder={onReorder}
               onRemove={onRemove}
               onChangeMode={onChangeMode}

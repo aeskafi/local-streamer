@@ -22,13 +22,17 @@ import {
   Trash2,
   UploadCloud,
   X,
+  Youtube,
 } from 'lucide-react';
 import {
+  InspectRemoteUrlResult,
   MediaItem,
   PlaylistMode,
+  RemoteMediaImportProgress,
   StreamVisibility,
   TelemetrySnapshot,
 } from '../types/ipc';
+import { RemoteUrlImportModal } from './RemoteUrlImportModal';
 
 interface PlaylistManagerProps {
   playlist: MediaItem[];
@@ -40,6 +44,19 @@ interface PlaylistManagerProps {
   onAddViaDialog: () => void;
   onDropFiles: (files: FileList | File[]) => void;
   onAddByPath: (filePath: string) => void;
+  onInspectRemoteUrl?: (url: string) => Promise<InspectRemoteUrlResult>;
+  onImportRemoteMedia?: (
+    entries: Array<{
+      url: string;
+      title?: string;
+      youtubeVideoId?: string;
+      youtubePlaylistId?: string;
+      thumbnailUrl?: string;
+      durationSec?: number;
+    }>,
+    mode: 'cache' | 'direct'
+  ) => Promise<{ ok: boolean; errors: string[] }>;
+  remoteImportProgress?: RemoteMediaImportProgress | null;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onRemove: (id: string) => void;
   onChangeMode: (mode: PlaylistMode) => void;
@@ -79,6 +96,9 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
   onAddViaDialog,
   onDropFiles,
   onAddByPath,
+  onInspectRemoteUrl,
+  onImportRemoteMedia,
+  remoteImportProgress,
   onReorder,
   onRemove,
   onChangeMode,
@@ -89,6 +109,7 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
 }) => {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [showPathInput, setShowPathInput] = useState(false);
+  const [showRemoteModal, setShowRemoteModal] = useState(false);
   const [manualPath, setManualPath] = useState('');
   const [filterText, setFilterText] = useState('');
   const [codecChipFilter, setCodecChipFilter] = useState<string | null>(null);
@@ -253,6 +274,19 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
             <span>Add Path</span>
           </button>
 
+          {onInspectRemoteUrl && onImportRemoteMedia && (
+            <button
+              type="button"
+              disabled={isProbing}
+              onClick={() => setShowRemoteModal(true)}
+              className="yt-btn-secondary !text-[13px] disabled:opacity-50"
+              title="Add YouTube video, YouTube playlist, or direct video URL"
+            >
+              <Youtube className="w-4 h-4 text-[#FF0000]" />
+              <span>Add URL / YouTube</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={isProbing}
@@ -367,12 +401,27 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
           <p className="yt-text-secondary mt-1">
             Your videos remain 100% local until you start your RTMP broadcast.
           </p>
-          <button
-            type="button"
-            className="mt-4 yt-btn-primary bg-[#3EA6FF] text-[#0D0D0D]"
-          >
-            SELECT FILES
-          </button>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              className="yt-btn-primary bg-[#3EA6FF] text-[#0D0D0D]"
+            >
+              SELECT FILES
+            </button>
+            {onInspectRemoteUrl && onImportRemoteMedia && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowRemoteModal(true);
+                }}
+                className="yt-btn-secondary !text-[13px]"
+              >
+                <Youtube className="w-4 h-4 text-[#FF0000]" />
+                <span>ADD YOUTUBE / VIDEO URL</span>
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="w-full overflow-x-auto">
@@ -411,13 +460,32 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
                       className="w-[100px] h-[56px] rounded-[4px] bg-[#161616] border border-[var(--yt-border)] relative overflow-hidden shrink-0 flex items-center justify-center"
                       style={{ width: 100, height: 56 }}
                     >
-                      <Film
-                        className={`w-5 h-5 ${
-                          isCurrentlyStreaming
-                            ? 'text-[#FF0000] animate-pulse'
-                            : 'text-[var(--yt-text-secondary)]'
-                        }`}
-                      />
+                      {item.thumbnailUrl ? (
+                        <img
+                          src={item.thumbnailUrl}
+                          alt=""
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Film
+                          className={`w-5 h-5 ${
+                            isCurrentlyStreaming
+                              ? 'text-[#FF0000] animate-pulse'
+                              : 'text-[var(--yt-text-secondary)]'
+                          }`}
+                        />
+                      )}
+                      {item.sourceType && item.sourceType !== 'local' && (
+                        <span
+                          className={`absolute top-1 left-1 px-1 py-0.5 rounded-[2px] text-[9px] font-bold uppercase leading-none ${
+                            item.sourceType === 'youtube'
+                              ? 'bg-[#FF0000] text-white'
+                              : 'bg-[#3EA6FF] text-[#0D0D0D]'
+                          }`}
+                        >
+                          {item.sourceType === 'youtube' ? 'YT' : 'URL'}
+                        </span>
+                      )}
                       {isCurrentlyStreaming && (
                         <span className="absolute top-1 left-1 px-1.5 py-0.2 rounded-[2px] bg-[#FF0000] text-white text-[9px] font-bold uppercase">
                           LIVE
@@ -544,6 +612,16 @@ export const PlaylistManager: React.FC<PlaylistManagerProps> = ({
             })}
           </div>
         </div>
+      )}
+
+      {onInspectRemoteUrl && onImportRemoteMedia && (
+        <RemoteUrlImportModal
+          open={showRemoteModal}
+          onClose={() => setShowRemoteModal(false)}
+          onInspectUrl={onInspectRemoteUrl}
+          onImportEntries={onImportRemoteMedia}
+          importProgress={remoteImportProgress}
+        />
       )}
     </section>
   );

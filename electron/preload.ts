@@ -14,6 +14,7 @@ import {
   PostStreamCountdownPayload,
   PostStreamPowerAction,
   PreviewFramePayload,
+  RemoteMediaImportProgress,
   SceneLayoutProfile,
   ScheduleConfig,
   SmartQueueState,
@@ -31,6 +32,28 @@ const api: ElectronBridgeAPI & { getFilePathForDroppedFile: (file: File) => stri
   selectImageFile: () => ipcRenderer.invoke('dialog:selectImage'),
   selectBrbMediaFile: (type: 'video' | 'image') => ipcRenderer.invoke('dialog:selectBrbMedia', type),
   probeFiles: (filePaths: string[]) => ipcRenderer.invoke('media:probe', filePaths),
+  inspectRemoteUrl: (url: string) => ipcRenderer.invoke('media:inspectUrl', url),
+  importRemoteMedia: (payload: {
+    entries: Array<{
+      url: string;
+      title?: string;
+      youtubeVideoId?: string;
+      youtubePlaylistId?: string;
+      thumbnailUrl?: string;
+      durationSec?: number;
+    }>;
+    mode?: 'cache' | 'direct';
+  }) => ipcRenderer.invoke('media:importRemote', payload),
+  clearRemoteMediaCache: () => ipcRenderer.invoke('media:clearCache'),
+  ensureYtdlp: () => ipcRenderer.invoke('media:ensureYtdlp'),
+  onRemoteMediaProgress: (callback: (progress: RemoteMediaImportProgress) => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      progress: RemoteMediaImportProgress
+    ) => callback(progress);
+    ipcRenderer.on('media:remoteProgress', handler);
+    return () => ipcRenderer.removeListener('media:remoteProgress', handler);
+  },
   startBroadcast: (payload: StartBroadcastPayload) => ipcRenderer.invoke('stream:start', payload),
   stopBroadcast: (force?: boolean) => ipcRenderer.invoke('stream:stop', Boolean(force)),
   toggleBrbSlate: (active: boolean) => ipcRenderer.invoke('stream:toggleBrb', Boolean(active)),

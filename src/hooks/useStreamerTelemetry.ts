@@ -22,6 +22,7 @@ import {
   ControlRoomTab,
   DestinationStatus,
   GlobalEngineSettings,
+  InspectRemoteUrlResult,
   LibraryAsset,
   LogEntry,
   MediaItem,
@@ -34,6 +35,7 @@ import {
   PostStreamPowerAction,
   PreFlightSyncResult,
   PreviewFramePayload,
+  RemoteMediaImportProgress,
   ScheduleConfig,
   ScheduledBroadcastSlot,
   SceneLayoutProfile,
@@ -418,6 +420,8 @@ export function useStreamerTelemetry() {
 
   const [systemHealth, setSystemHealth] = useState<SystemHealthInfo>(INITIAL_HEALTH);
   const [playlist, setPlaylist] = useState<MediaItem[]>([]);
+  const [remoteImportProgress, setRemoteImportProgress] =
+    useState<RemoteMediaImportProgress | null>(null);
   const [playlistMode, setPlaylistModeState] = useState<PlaylistMode>('sequential');
   const [bufferGuard, setBufferGuardState] = useState<boolean>(false);
   const [destinations, setDestinations] = useState<StreamDestination[]>(INITIAL_DESTINATIONS);
@@ -635,6 +639,13 @@ export function useStreamerTelemetry() {
       const unsubChatStatus = api.onChatStatus
         ? api.onChatStatus((st) => setChatStatus(st))
         : () => {};
+      const unsubRemoteProgress = api.onRemoteMediaProgress
+        ? api.onRemoteMediaProgress((progress) => {
+            setRemoteImportProgress(
+              progress.status === 'ready' || progress.status === 'error' ? null : progress
+            );
+          })
+        : () => {};
       api.getChatStatus?.().then((st) => st && setChatStatus(st)).catch(() => {});
 
       const healthTimer = setInterval(() => {
@@ -653,6 +664,7 @@ export function useStreamerTelemetry() {
         unsubPowerCountdown();
         unsubChatMsg();
         unsubChatStatus();
+        unsubRemoteProgress();
         clearInterval(healthTimer);
       };
     }
@@ -758,6 +770,16 @@ export function useStreamerTelemetry() {
       try {
         const updated: PersistedAppState = JSON.parse(e.data);
         if (updated.sessionHistory) setSessionHistoryState(updated.sessionHistory);
+      } catch {
+        // Ignore
+      }
+    });
+    sse.addEventListener('remote-progress', (e: MessageEvent) => {
+      try {
+        const progress: RemoteMediaImportProgress = JSON.parse(e.data);
+        setRemoteImportProgress(
+          progress.status === 'ready' || progress.status === 'error' ? null : progress
+        );
       } catch {
         // Ignore
       }
@@ -945,10 +967,152 @@ export function useStreamerTelemetry() {
     [persistState]
   );
 
+  const inspectRemoteUrl = useCallback(async (rawUrl: string): Promise<InspectRemoteUrlResult> => {
+    const clean = rawUrl.trim();
+    const api = window.streamerAPI;
+    if (api?.inspectRemoteUrl) {
+      return api.inspectRemoteUrl(clean);
+    }
+    const resp = await fetch('/api/media/inspect-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: clean }),
+    });
+    if (!resp.ok) {
+      return {
+        ok: false,
+        kind: 'direct-url',
+        url: clean,
+        entries: [],
+        ytdlpAvailable: false,
+        error: `Failed to inspect URL (HTTP ${resp.status})`,
+      };
+    }
+    return resp.json();
+  }, []);
+
+  const importRemoteMedia = useCallback(
+    async (
+      entries: Array<{
+        url: string;
+        title?: string;
+        youtubeVideoId?: string;
+        youtubePlaylistId?: string;
+        thumbnailUrl?: string;
+        durationSec?: number;
+      }>,
+      mode: 'cache' | 'direct' = 'cache'
+    ): Promise<{ ok: boolean; items: MediaItem[]; errors: string[] }> => {
+      setLastError(null);
+      setIsProbing(true);
+      try {
+        const api = window.streamerAPI;
+        let result: { ok: boolean; items: MediaItem[]; errors: string[] };
+        if (api?.importRemoteMedia) {
+          result = await api.importRemoteMedia({ entries, mode });
+        } else {
+          const resp = await fetch('/api/media/import-remote', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entries, mode }),
+          });
+          result = resp.ok
+            ? await resp.json()
+            : { ok: false, items: [], errors: [`HTTP ${resp.status}`] };
+        }
+
+        if (result.items.length > 0) {
+          setPlaylist((prev) => {
+            const next = [...prev, ...result.items];
+            persistState({ playlist: next });
+            return next;
+          });
+          pushToast(
+            'Remote Media Added',
+            `Added ${result.items.length} remote video${result.items.length > 1 ? 's' : ''} to queue.`,
+            'success'
+          );
+        }
+        if (result.errors.length > 0) {
+          setLastError(result.errors[0]);
+          pushToast('Remote Import Error', result.errors[0], 'warning');
+        }
+        return result;
+      } catch (err: any) {
+        const msg = err?.message || 'Failed to import remote media.';
+        setLastError(msg);
+        return { ok: false, items: [], errors: [msg] };
+      } finally {
+        setIsProbing(false);
+        setRemoteImportProgress(null);
+      }
+    },
+    [persistState, pushToast]
+  );
+
+  const clearRemoteMediaCache = useCallback(async () => {
+    const api = window.streamerAPI;
+    let res: { ok: boolean; removedFiles: number; freedBytes: number };
+    if (api?.clearRemoteMediaCache) {
+      res = await api.clearRemoteMediaCache();
+    } else {
+      const resp = await fetch('/api/media/clear-cache', { method: 'POST' });
+      res = resp.ok ? await resp.json() : { ok: false, removedFiles: 0, freedBytes: 0 };
+    }
+    if (res.ok) {
+      pushToast(
+        'Remote Cache Cleared',
+        `Cleared ${res.removedFiles} cached file(s) (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed).`,
+        'info'
+      );
+      if (api?.getSystemHealth) {
+        api.getSystemHealth().then(setSystemHealth).catch(() => {});
+      }
+    }
+    return res;
+  }, [pushToast]);
+
+  const ensureYtdlp = useCallback(async () => {
+    const api = window.streamerAPI;
+    let res: {
+      ok: boolean;
+      available: boolean;
+      path: string | null;
+      version: string;
+      error?: string;
+    };
+    if (api?.ensureYtdlp) {
+      res = await api.ensureYtdlp();
+    } else {
+      const resp = await fetch('/api/media/ensure-ytdlp', { method: 'POST' });
+      res = resp.ok
+        ? await resp.json()
+        : { ok: false, available: false, path: null, version: 'missing', error: `HTTP ${resp.status}` };
+    }
+    if (res.ok) {
+      pushToast('yt-dlp Ready', `Installed yt-dlp (${res.version}).`, 'success');
+      if (api?.getSystemHealth) {
+        api.getSystemHealth().then(setSystemHealth).catch(() => {});
+      }
+    } else if (res.error) {
+      pushToast('yt-dlp Setup Failed', res.error, 'warning');
+    }
+    return res;
+  }, [pushToast]);
+
   const addFileByPath = useCallback(
     async (rawPath: string) => {
       const clean = rawPath.trim();
       if (!clean) return;
+      if (/^https?:\/\//i.test(clean)) {
+        const inspected = await inspectRemoteUrl(clean);
+        if (!inspected.ok) {
+          setLastError(inspected.error || `Could not inspect "${clean}"`);
+          return;
+        }
+        await importRemoteMedia(inspected.entries, 'cache');
+        return;
+      }
       setLastError(null);
       setIsProbing(true);
 
@@ -1985,6 +2149,11 @@ export function useStreamerTelemetry() {
     addFilesViaDialog,
     addDroppedFiles,
     addFileByPath,
+    inspectRemoteUrl,
+    importRemoteMedia,
+    clearRemoteMediaCache,
+    ensureYtdlp,
+    remoteImportProgress,
     reorderPlaylist,
     removePlaylistItem,
     setPlaylistMode,

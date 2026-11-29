@@ -710,6 +710,10 @@ export function buildFfmpegMultiStreamCommand(
   const loopDisplay = options?.streamLoop ? '-stream_loop -1 ' : '';
   const seekSec = options?.seekOffsetSec && options.seekOffsetSec > 0 ? Math.floor(options.seekOffsetSec) : 0;
   const seekArgs = seekSec > 0 ? ['-ss', String(seekSec)] : [];
+  const isRemoteInput = /^https?:\/\//i.test(filePath.trim());
+  const networkInputArgs = isRemoteInput
+    ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5']
+    : [];
   const settings = options?.settings;
 
   const requestedBitrate = settings?.videoBitrateKbps || 6000;
@@ -794,6 +798,7 @@ export function buildFfmpegMultiStreamCommand(
 
     const args: string[] = [
       '-hide_banner',
+      ...networkInputArgs,
       ...seekArgs,
       '-i',
       filePath,
@@ -887,6 +892,7 @@ export function buildFfmpegMultiStreamCommand(
     const args: string[] = [
       '-hide_banner',
       '-re',
+      ...networkInputArgs,
       ...loopArgs,
       ...seekArgs,
       '-i',
@@ -967,11 +973,13 @@ export function buildFfmpegMultiStreamCommand(
   const args: string[] = [
     '-hide_banner',
     '-re',
+    ...networkInputArgs,
     ...loopArgs,
     ...seekArgs,
     '-i',
     filePath,
     '-re',
+    ...networkInputArgs,
     ...loopArgs,
     ...seekArgs,
     '-i',

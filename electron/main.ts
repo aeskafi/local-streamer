@@ -19,6 +19,12 @@ import { reapplyYouTubeThumbnailWhenLive } from './platforms/youtube-api';
 import { executeSystemPowerAction } from './powerManager';
 import { chatAggregator } from './chatAggregator';
 import {
+  clearRemoteMediaCache,
+  ensureYtdlpInstalled,
+  importRemoteMediaEntries,
+  inspectRemoteUrl,
+} from './remoteMediaResolver';
+import {
   evaluateScheduleTick,
   normalizeScheduleConfig,
   resolveScheduledLaunchPayload,
@@ -509,6 +515,47 @@ function registerIpcHandlers(): void {
       }
     }
     return results;
+  });
+
+  ipcMain.handle('media:inspectUrl', async (_event, rawUrl: string) => {
+    return inspectRemoteUrl(rawUrl);
+  });
+
+  ipcMain.handle(
+    'media:importRemote',
+    async (
+      _event,
+      payload: {
+        entries: Array<{
+          url: string;
+          title?: string;
+          youtubeVideoId?: string;
+          youtubePlaylistId?: string;
+          thumbnailUrl?: string;
+          durationSec?: number;
+        }>;
+        mode?: 'cache' | 'direct';
+      }
+    ) => {
+      const health = ffmpegEngine.getSystemHealth();
+      return importRemoteMediaEntries(payload, {
+        probeMediaFile: (fp) => ffmpegEngine.probeMediaFile(fp),
+        ffmpegPath: health.ffmpegPath,
+        onProgress: (progress) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('media:remoteProgress', progress);
+          }
+        },
+      });
+    }
+  );
+
+  ipcMain.handle('media:clearCache', async () => {
+    return clearRemoteMediaCache();
+  });
+
+  ipcMain.handle('media:ensureYtdlp', async () => {
+    return ensureYtdlpInstalled();
   });
 
   ipcMain.handle(

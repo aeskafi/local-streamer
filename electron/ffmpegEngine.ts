@@ -22,6 +22,11 @@ import {
   TelemetrySnapshot,
 } from './types';
 import {
+  getRemoteCacheStats,
+  isRemoteUrl,
+  resolveYtdlpBinary,
+} from './remoteMediaResolver';
+import {
   BrbResolvedSource,
   buildBrbSlateFfmpegCommand,
   buildFfmpegMultiStreamCommand,
@@ -335,6 +340,9 @@ export class FfmpegEngine extends EventEmitter {
     const freeMem = os.freemem();
     const usedMem = totalMem - freeMem;
 
+    const ytdlp = resolveYtdlpBinary();
+    const cacheStats = getRemoteCacheStats();
+
     return {
       ffmpegAvailable: ffmpeg.available,
       ffmpegPath: ffmpeg.path,
@@ -343,6 +351,11 @@ export class FfmpegEngine extends EventEmitter {
       ffprobeAvailable: ffprobe.available,
       ffprobePath: ffprobe.path,
       ffprobeSource: ffprobe.source,
+      ytdlpAvailable: ytdlp.available,
+      ytdlpPath: ytdlp.path,
+      ytdlpVersion: ytdlp.version,
+      remoteCacheBytes: cacheStats.totalBytes,
+      remoteCacheCount: cacheStats.count,
       cpuUsagePercent: Math.round(hostCpuPercent * 10) / 10,
       memoryUsedMb: Math.round(usedMem / (1024 * 1024)),
       memoryTotalMb: Math.round(totalMem / (1024 * 1024)),
@@ -353,30 +366,42 @@ export class FfmpegEngine extends EventEmitter {
   }
 
   public async probeMediaFile(filePath: string): Promise<MediaItem> {
-    const absPath = path.resolve(filePath);
-    const fileName = path.basename(absPath);
+    const remote = isRemoteUrl(filePath);
+    const absPath = remote ? filePath.trim() : path.resolve(filePath);
+    let fileName = remote ? absPath : path.basename(absPath);
+    if (remote) {
+      try {
+        const parsed = new URL(absPath);
+        const lastSeg = parsed.pathname.split('/').filter(Boolean).pop();
+        fileName = lastSeg ? decodeURIComponent(lastSeg) : parsed.hostname;
+      } catch {
+        fileName = 'remote-stream';
+      }
+    }
     let sizeBytes = 0;
 
-    try {
-      const stat = fs.statSync(absPath);
-      sizeBytes = stat.size;
-    } catch (err: any) {
-      return {
-        id: crypto.randomUUID(),
-        name: fileName,
-        path: absPath,
-        sizeBytes: 0,
-        format: 'unknown',
-        videoCodec: 'unknown',
-        audioCodec: 'unknown',
-        width: 0,
-        height: 0,
-        fps: 0,
-        durationSec: 0,
-        bitrateKbps: 0,
-        probed: false,
-        error: err?.message || 'File not accessible',
-      };
+    if (!remote) {
+      try {
+        const stat = fs.statSync(absPath);
+        sizeBytes = stat.size;
+      } catch (err: any) {
+        return {
+          id: crypto.randomUUID(),
+          name: fileName,
+          path: absPath,
+          sizeBytes: 0,
+          format: 'unknown',
+          videoCodec: 'unknown',
+          audioCodec: 'unknown',
+          width: 0,
+          height: 0,
+          fps: 0,
+          durationSec: 0,
+          bitrateKbps: 0,
+          probed: false,
+          error: err?.message || 'File not accessible',
+        };
+      }
     }
 
     const { ffprobe, ffmpeg } = this.resolveBinaries();
@@ -386,7 +411,7 @@ export class FfmpegEngine extends EventEmitter {
         const res = spawnSync(
           ffprobe.path,
           ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', absPath],
-          { encoding: 'utf8', timeout: 8000 }
+          { encoding: 'utf8', timeout: remote ? 15000 : 8000 }
         );
 
         if (res.status === 0 && res.stdout) {
@@ -558,7 +583,8 @@ export class FfmpegEngine extends EventEmitter {
     this.peakHoldRightDb = -60;
 
     const firstFile = this.playlist[this.currentIndex];
-    if (!firstFile || !fs.existsSync(firstFile.path)) {
+    const firstIsRemote = Boolean(firstFile && isRemoteUrl(firstFile.path));
+    if (!firstFile || (!firstIsRemote && !fs.existsSync(firstFile.path))) {
       return {
         ok: false,
         error: `Media file not found on disk: ${firstFile?.path || 'unknown'}`,

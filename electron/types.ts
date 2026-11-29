@@ -26,6 +26,11 @@ export interface SystemHealthInfo {
   ffprobeAvailable: boolean;
   ffprobePath: string | null;
   ffprobeSource: BinarySource;
+  ytdlpAvailable?: boolean;
+  ytdlpPath?: string | null;
+  ytdlpVersion?: string;
+  remoteCacheBytes?: number;
+  remoteCacheCount?: number;
   cpuUsagePercent: number;
   memoryUsedMb: number;
   memoryTotalMb: number;
@@ -34,6 +39,8 @@ export interface SystemHealthInfo {
 }
 
 export type PlaylistMode = 'single' | 'sequential' | 'loop';
+
+export type MediaSourceType = 'local' | 'url' | 'youtube';
 
 export interface MediaItem {
   id: string;
@@ -51,6 +58,46 @@ export interface MediaItem {
   bitrateKbps: number;
   probed: boolean;
   error?: string;
+  sourceType?: MediaSourceType;
+  sourceUrl?: string;
+  youtubeVideoId?: string;
+  youtubePlaylistId?: string;
+  thumbnailUrl?: string;
+  downloadStatus?: 'ready' | 'downloading' | 'error';
+  downloadProgress?: number;
+}
+
+export type RemoteUrlKind = 'direct-url' | 'youtube-video' | 'youtube-playlist';
+
+export interface RemotePlaylistEntry {
+  id: string;
+  title: string;
+  url: string;
+  durationSec: number;
+  thumbnailUrl?: string;
+  uploader?: string;
+}
+
+export interface InspectRemoteUrlResult {
+  ok: boolean;
+  kind: RemoteUrlKind;
+  url: string;
+  title?: string;
+  youtubeVideoId?: string;
+  youtubePlaylistId?: string;
+  entries: RemotePlaylistEntry[];
+  ytdlpAvailable: boolean;
+  error?: string;
+}
+
+export interface RemoteMediaImportProgress {
+  jobId: string;
+  url: string;
+  title: string;
+  status: 'downloading' | 'probing' | 'ready' | 'error';
+  percent: number;
+  error?: string;
+  item?: MediaItem;
 }
 
 export type DestinationPlatform =
@@ -632,6 +679,27 @@ export interface ElectronBridgeAPI {
   selectImageFile: () => Promise<{ path: string; dataUrl: string } | null>;
   selectBrbMediaFile?: (type: 'video' | 'image') => Promise<{ path: string; name: string } | null>;
   probeFiles: (filePaths: string[]) => Promise<MediaItem[]>;
+  inspectRemoteUrl?: (url: string) => Promise<InspectRemoteUrlResult>;
+  importRemoteMedia?: (payload: {
+    entries: Array<{
+      url: string;
+      title?: string;
+      youtubeVideoId?: string;
+      youtubePlaylistId?: string;
+      thumbnailUrl?: string;
+      durationSec?: number;
+    }>;
+    mode?: 'cache' | 'direct';
+  }) => Promise<{ ok: boolean; items: MediaItem[]; errors: string[] }>;
+  clearRemoteMediaCache?: () => Promise<{ ok: boolean; removedFiles: number; freedBytes: number }>;
+  ensureYtdlp?: () => Promise<{
+    ok: boolean;
+    available: boolean;
+    path: string | null;
+    version: string;
+    error?: string;
+  }>;
+  onRemoteMediaProgress?: (callback: (progress: RemoteMediaImportProgress) => void) => () => void;
   startBroadcast: (payload: StartBroadcastPayload) => Promise<StartBroadcastResponse>;
   stopBroadcast: (force?: boolean) => Promise<{ ok: boolean }>;
   toggleBrbSlate: (active: boolean) => Promise<{ ok: boolean; brbActive: boolean }>;

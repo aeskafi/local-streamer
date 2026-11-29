@@ -51,6 +51,8 @@ interface SettingsViewProps {
   onExportConfig?: () => void;
   onImportConfig?: () => void;
   onRequestExitApp?: () => void;
+  onClearRemoteCache?: () => Promise<{ ok: boolean; removedFiles: number; freedBytes: number }>;
+  onEnsureYtdlp?: () => Promise<{ ok: boolean; available: boolean; version: string; error?: string }>;
 }
 
 const HW_ACCEL_OPTIONS: Array<{
@@ -182,8 +184,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onExportConfig,
   onImportConfig,
   onRequestExitApp,
+  onClearRemoteCache,
+  onEnsureYtdlp,
 }) => {
   const { t } = useI18n();
+  const [installingYtdlp, setInstallingYtdlp] = useState(false);
   const [selectedPlatformTab, setSelectedPlatformTab] = useState<'youtube' | 'instagram' | 'twitch' | 'kick' | 'steam'>('youtube');
   const availableEncoders = health.availableEncoders || [];
 
@@ -209,10 +214,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </p>
         </div>
 
-        <div className="text-xs font-mono text-zinc-300 bg-zinc-950 px-3.5 py-2 rounded-lg border border-zinc-800">
-          HOST: <strong className="text-emerald-300 uppercase">{health.platform}</strong> (
-          {health.arch}) •{' '}
-          <span className="text-sky-300">{health.ffmpegSource.toUpperCase()} FFMPEG</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="text-xs font-mono text-zinc-300 bg-zinc-950 px-3.5 py-2 rounded-lg border border-zinc-800">
+            HOST: <strong className="text-emerald-300 uppercase">{health.platform}</strong> (
+            {health.arch}) •{' '}
+            <span className="text-sky-300">{health.ffmpegSource.toUpperCase()} FFMPEG</span> •{' '}
+            <span className={health.ytdlpAvailable ? 'text-emerald-300' : 'text-amber-400'}>
+              {health.ytdlpAvailable ? `YT-DLP (${health.ytdlpVersion})` : 'YT-DLP AUTO-INSTALLS ON USE'}
+            </span>
+          </div>
+          {!health.ytdlpAvailable && onEnsureYtdlp && (
+            <button
+              type="button"
+              disabled={installingYtdlp}
+              onClick={async () => {
+                setInstallingYtdlp(true);
+                try {
+                  await onEnsureYtdlp();
+                } finally {
+                  setInstallingYtdlp(false);
+                }
+              }}
+              className="text-xs font-mono px-3 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 cursor-pointer disabled:opacity-50"
+            >
+              {installingYtdlp ? 'Installing yt-dlp...' : 'Install yt-dlp Now'}
+            </button>
+          )}
+          {onClearRemoteCache && (
+            <button
+              type="button"
+              onClick={() => onClearRemoteCache()}
+              className="text-xs font-mono px-3 py-2 rounded-lg border border-zinc-800 bg-zinc-950 hover:border-sky-500/50 text-zinc-300 cursor-pointer"
+              title="Delete downloaded YouTube / URL videos from local cache"
+            >
+              Cache: {health.remoteCacheCount || 0} files (
+              {((health.remoteCacheBytes || 0) / (1024 * 1024)).toFixed(1)} MB) — Clear
+            </button>
+          )}
         </div>
       </div>
 

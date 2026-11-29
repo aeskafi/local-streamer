@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PROJECT_DIR="/home/deck/Projects/cli/local-streamer"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ICON_PATH="$PROJECT_DIR/build/icon.png"
 LOG_FILE="/tmp/local-streamer-launch.log"
 

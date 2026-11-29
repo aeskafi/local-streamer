@@ -10,6 +10,12 @@ import { LoopbackOAuthServer } from './auth/oauthServer';
 import { processQueueTick } from './queueEngine';
 import { executePreFlightMetadataSync, searchTwitchCategoriesCatalog } from './preFlightSync';
 import {
+  clearRemoteMediaCache,
+  ensureYtdlpInstalled,
+  importRemoteMediaEntries,
+  inspectRemoteUrl,
+} from './remoteMediaResolver';
+import {
   evaluateScheduleTick,
   normalizeScheduleConfig,
   resolveScheduledLaunchPayload,
@@ -385,6 +391,44 @@ export function localStreamerServerPlugin(): Plugin {
               items.push(await ffmpegEngine.probeMediaFile(fp));
             }
             return sendJson(200, items);
+          }
+
+          if (url === '/api/media/inspect-url' && req.method === 'POST') {
+            const body = (await readJsonBody(req)) as { url?: string };
+            const result = await inspectRemoteUrl(body?.url || '');
+            return sendJson(200, result);
+          }
+
+          if (url === '/api/media/import-remote' && req.method === 'POST') {
+            const body = (await readJsonBody(req)) as {
+              entries?: Array<{
+                url: string;
+                title?: string;
+                youtubeVideoId?: string;
+                youtubePlaylistId?: string;
+                thumbnailUrl?: string;
+                durationSec?: number;
+              }>;
+              mode?: 'cache' | 'direct';
+            };
+            const health = ffmpegEngine.getSystemHealth();
+            const result = await importRemoteMediaEntries(
+              { entries: body?.entries || [], mode: body?.mode },
+              {
+                probeMediaFile: (fp) => ffmpegEngine.probeMediaFile(fp),
+                ffmpegPath: health.ffmpegPath,
+                onProgress: (progress) => broadcastSse('remote-progress', progress),
+              }
+            );
+            return sendJson(200, result);
+          }
+
+          if (url === '/api/media/clear-cache' && req.method === 'POST') {
+            return sendJson(200, clearRemoteMediaCache());
+          }
+
+          if (url === '/api/media/ensure-ytdlp' && req.method === 'POST') {
+            return sendJson(200, await ensureYtdlpInstalled());
           }
 
           if (url === '/api/stream/start' && req.method === 'POST') {

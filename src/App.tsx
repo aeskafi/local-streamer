@@ -55,6 +55,11 @@ export const App: React.FC = () => {
     addFilesViaDialog,
     addDroppedFiles,
     addFileByPath,
+    inspectRemoteUrl,
+    importRemoteMedia,
+    clearRemoteMediaCache,
+    ensureYtdlp,
+    remoteImportProgress,
     reorderPlaylist,
     removePlaylistItem,
     setPlaylistMode,
@@ -273,6 +278,9 @@ export const App: React.FC = () => {
                 onAddViaDialog={addFilesViaDialog}
                 onDropFiles={addDroppedFiles}
                 onAddByPath={addFileByPath}
+                onInspectRemoteUrl={inspectRemoteUrl}
+                onImportRemoteMedia={importRemoteMedia}
+                remoteImportProgress={remoteImportProgress}
                 onReorder={reorderPlaylist}
                 onRemove={removePlaylistItem}
                 onChangeMode={setPlaylistMode}
@@ -410,6 +418,8 @@ export const App: React.FC = () => {
                 onExportConfig={exportConfigBundle}
                 onImportConfig={importConfigBundle}
                 onRequestExitApp={() => setExitModalOpen(true)}
+                onClearRemoteCache={clearRemoteMediaCache}
+                onEnsureYtdlp={ensureYtdlp}
               />
             )}
           </main>
