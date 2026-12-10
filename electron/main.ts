@@ -6,6 +6,7 @@ import {
   Menu,
   nativeImage,
   Notification,
+  screen,
   Tray,
 } from 'electron';
 import fs from 'fs';
@@ -1149,12 +1150,20 @@ function registerIpcHandlers(): void {
 }
 
 async function createMainWindow(): Promise<void> {
+  const iconPath = path.join(__dirname, '..', 'build', 'icon.png');
+  const { width: workWidth, height: workHeight } = screen.getPrimaryDisplay().workAreaSize;
+  const initialWidth = Math.min(1480, workWidth);
+  const initialHeight = Math.min(940, workHeight);
+  const minWidth = Math.min(1120, Math.max(800, workWidth));
+  const minHeight = Math.min(700, Math.max(540, workHeight));
+
   mainWindow = new BrowserWindow({
-    width: 1480,
-    height: 940,
-    minWidth: 1120,
-    minHeight: 740,
+    width: initialWidth,
+    height: initialHeight,
+    minWidth,
+    minHeight,
     backgroundColor: '#090b10',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
     title: 'LocalStreamer Studio — Multi-Target FFmpeg Broadcast Suite',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -1163,6 +1172,10 @@ async function createMainWindow(): Promise<void> {
       sandbox: false,
     },
   });
+
+  if (workWidth <= 1366 && workHeight <= 820) {
+    mainWindow.maximize();
+  }
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {

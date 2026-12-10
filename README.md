@@ -9,7 +9,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.0-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-Multi--Stream_Tee-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
-[![SteamOS Ready](https://img.shields.io/badge/Steam_Deck-SteamOS_Ready-1A9FFF?logo=steamdeck&logoColor=white)](#steam-deck--linux-desktop-auto-build-shortcut)
+[![SteamOS Ready](https://img.shields.io/badge/Steam_Deck-SteamOS_Ready-1A9FFF?logo=steamdeck&logoColor=white)](#steam-deck-standalone-bundle--linux-desktop-shortcut)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2BA640.svg)](LICENSE)
 
 </div>
@@ -25,7 +25,7 @@
 5. [Quota-Optimized YouTube Data API v3 & Twitch Helix Sync](#quota-optimized-youtube-data-api-v3--twitch-helix-sync)
 6. [FFmpeg Broadcast Engine, Real-Time Layout Hot-Swap & BRB Intermission Studio](#ffmpeg-broadcast-engine-real-time-layout-hot-swap--brb-intermission-studio)
 7. [System Architecture Diagram](#system-architecture-diagram)
-8. [Steam Deck & Linux Desktop Auto-Build Shortcut](#steam-deck--linux-desktop-auto-build-shortcut)
+8. [Steam Deck Standalone Bundle & Linux Desktop Shortcut](#steam-deck-standalone-bundle--linux-desktop-shortcut)
 9. [Getting Started & Commands](#getting-started--commands)
 10. [Project Structure](#project-structure)
 
@@ -216,19 +216,39 @@ flowchart LR
 
 ---
 
-## Steam Deck & Linux Desktop Auto-Build Shortcut
+## Steam Deck Standalone Bundle & Linux Desktop Shortcut
 
-On **SteamOS (Steam Deck)** and Linux desktops, LocalStreamer includes an automated build-and-launch script ([`scripts/launch-deck.sh`](scripts/launch-deck.sh)) and desktop shortcut (`/home/deck/Desktop/LocalStreamer.desktop`):
+LocalStreamer is built for **SteamOS (Steam Deck)** and Linux desktops with adaptive window sizing ([`electron/main.ts`](electron/main.ts)) that fits the primary display's `workAreaSize`, embeds the native app icon (`build/icon.png`), and automatically maximizes on compact handheld/laptop screens (`<= 1366×820`, including Steam Deck's `1280×800` display).
 
-- **Double-Click Desktop Launch:** Double-clicking **LocalStreamer Studio** on your Steam Deck Desktop displays a system notification, compiles the latest renderer and Electron TypeScript bundle in **~3 seconds** (`npm run build`), and launches the production Electron app directly.
-- **Terminal Launch Commands:**
-  ```bash
-  # Build latest changes (~3s) and launch production app
-  npm run launch:deck
+### 1. Standalone Steam Deck Transfer Bundle (`npm run build:steamdeck`)
+Build a self-contained transfer folder on any Linux/x64 machine with [`scripts/build-steamdeck.sh`](scripts/build-steamdeck.sh):
 
-  # Launch already-compiled production bundle immediately
-  npm start
-  ```
+```bash
+npm run build:steamdeck
+```
+
+This compiles the renderer and Electron bundles, packages a standalone Linux x64 AppImage (including bundled FFmpeg & FFprobe and `build/icon.png`), and assembles `release/steam-deck/` containing:
+- `LocalStreamer-<version>.AppImage` — Standalone application binary with bundled FFmpeg & FFprobe.
+- `launch-steamdeck.sh` — SteamOS-safe launcher using `--no-sandbox`, automatic `APPIMAGE_EXTRACT_AND_RUN=1` fallback when FUSE2 (`libfuse.so.2`) is unavailable, and logging to `/tmp/local-streamer-steamdeck.log`.
+- `install-steamdeck.sh` — One-click installer for Steam Deck Desktop Mode.
+- `Local Streamer.desktop`, `icon.png` (`512×512`), and `README-STEAMDECK.txt`.
+
+**Installing on Steam Deck (Desktop Mode):**
+1. Copy `release/steam-deck/` to your Steam Deck (e.g., via USB or `~/Downloads`).
+2. Open the folder in Dolphin and run `bash install-steamdeck.sh` (or right-click $\rightarrow$ **Run in Konsole**).
+3. The installer copies the bundle to `~/Applications/LocalStreamer` and creates `~/Desktop/Local Streamer.desktop` plus an Application Menu entry (**Local Streamer**).
+4. **Optional — Add to Gaming Mode:** Right-click `Local Streamer.desktop` on the Desktop $\rightarrow$ **Add to Steam** (or add `~/Applications/LocalStreamer/launch-steamdeck.sh` as a Non-Steam Game).
+
+### 2. Local Repo Auto-Build Shortcut (`npm run launch:deck`)
+When developing directly on a Steam Deck or Linux desktop with the repository cloned, [`scripts/launch-deck.sh`](scripts/launch-deck.sh) compiles the latest renderer and Electron TypeScript bundle in **~3 seconds** (`npm run build`) and launches the production app directly:
+
+```bash
+# Build latest changes (~3s) and launch production app
+npm run launch:deck
+
+# Launch already-compiled production bundle immediately
+npm start
+```
 
 ---
 
@@ -252,6 +272,9 @@ npm test
 
 # Build production bundle (dist/ + dist-electron/)
 npm run build
+
+# Package standalone Steam Deck bundle (release/steam-deck/)
+npm run build:steamdeck
 
 # Package standalone OS installers (AppImage/deb, macOS dmg, Windows NSIS)
 npm run build:linux
@@ -297,6 +320,7 @@ local-streamer/
 │   │   └── thumbnail.ts             # Client-side 1280x720 (16:9) JPEG <2MB thumbnail normalizer
 │   └── index.css                    # YouTube Studio Dark/Light design tokens & typography scale
 └── scripts/
+    ├── build-steamdeck.sh           # Packages standalone Linux x64 AppImage & Steam Deck installer bundle
     ├── launch-deck.sh               # Steam Deck auto-build (~3s) & launch script
     └── run-electron.cjs             # Production Electron launcher with benign Linux log filtering
 ```
