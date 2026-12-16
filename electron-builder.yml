@@ -1,6 +1,7 @@
 appId: com.localstreamer.desktop
 productName: LocalStreamer
-copyright: Copyright © 2026 LocalStreamer Architecture
+copyright: Copyright © 2026 LocalStreamer Contributors
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
 directories:
   buildResources: build
@@ -26,7 +27,7 @@ linux:
   icon: build/icon.png
   category: AudioVideo
   synopsis: Multi-Platform Local FFmpeg RTMP/RTMPS Broadcast Engine
-  maintainer: LocalStreamer <ops@localstreamer.local>
+  maintainer: LocalStreamer Contributors <https://github.com/aeskafi/local-streamer>
   executableName: local-streamer
   target:
     - target: AppImage
@@ -59,12 +60,12 @@ mac:
   target:
     - target: dmg
       arch:
-        - universal
         - arm64
         - x64
     - target: zip
       arch:
-        - universal
+        - arm64
+        - x64
 
 dmg:
   sign: false
@@ -82,8 +83,7 @@ win:
     - target: nsis
       arch:
         - x64
-        - arm64
-    - target: msi
+    - target: zip
       arch:
         - x64
 

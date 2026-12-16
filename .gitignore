@@ -9,8 +9,15 @@ out/
 
 # Environment & Secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+client_secret*.json
+*.pem
+*.key
+.vault-key
+
+# Test & Coverage Outputs
+coverage/
 
 # Local Media & Test Files
 *.mp4

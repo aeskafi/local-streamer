@@ -6,7 +6,7 @@
   :root,
   [data-theme="dark"] {
     color-scheme: dark;
-    /* beeHUB + YouTube Studio Dark Theme Tokens */
+    /* LocalStreamer Studio Dark Theme Tokens */
     --yt-bg-canvas: #1F1F1F;
     --yt-bg-header: #282828;
     --yt-bg-sidebar: #282828;
@@ -21,7 +21,7 @@
     --yt-text-secondary: #AAAAAA;
     --yt-red: #FF0000;
     --yt-blue: #0066ff;
-    --beehub-brand: #0066ff;
+    --studio-brand: #0066ff;
     --yt-green: #2BA640;
     --yt-danger: #CC0000;
 
@@ -35,7 +35,7 @@
 
   [data-theme="light"] {
     color-scheme: light;
-    /* beeHUB + YouTube Studio Light Theme Tokens */
+    /* LocalStreamer Studio Light Theme Tokens */
     --yt-bg-canvas: #F9F9F9;
     --yt-bg-header: #FFFFFF;
     --yt-bg-sidebar: #FFFFFF;
@@ -50,7 +50,7 @@
     --yt-text-secondary: #606060;
     --yt-red: #FF0000;
     --yt-blue: #0066ff;
-    --beehub-brand: #0066ff;
+    --studio-brand: #0066ff;
     --yt-green: #2BA640;
     --yt-danger: #CC0000;
 
@@ -458,7 +458,7 @@
   background: rgba(170, 170, 170, 0.5);
 }
 
-/* ---- Persian (fa) locale: RTL-friendly font stack (beeHUB Standard) ----
+/* ---- Persian (fa) locale: RTL-friendly font stack ----
    Vazirmatn is applied whenever the UI switches to Persian (RTL), with crisp tabular digits. */
 html[lang='fa'] body,
 html[dir='rtl'] body,

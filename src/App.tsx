@@ -585,7 +585,7 @@ export const App: React.FC = () => {
         onUpdateCredentials={updateOAuthCredentials}
       />
 
-      {/* beeHUB / NovinHub Slide-Over Drawer for Multi-Platform FFmpeg & Layout Profiles */}
+      {/* Slide-Over Drawer for Multi-Platform FFmpeg & Layout Profiles */}
       <PlatformProfilesDrawer
         isOpen={platformDrawerOpen}
         onClose={() => setPlatformDrawerOpen(false)}

@@ -772,9 +772,9 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
         res.end(
           JSON.stringify({
             sub: 'google-sub-998877',
-            name: 'Deck Gamer Live',
-            email: 'deckgamer@gmail.com',
-            picture: 'https://lh3.googleusercontent.com/a/deckgamer',
+            name: 'Creator Studio Live',
+            email: 'creator@example.com',
+            picture: 'https://lh3.googleusercontent.com/a/example-creator',
           })
         );
         return;
@@ -795,15 +795,15 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
 
       const res = await oauthLoopbackManager.connectWithDirectAccessToken({
         provider: 'youtube',
-        accessToken: 'ya29.a0AehfTOk4_playground_token',
-        existingStreamKey: 'h0f0-xxxx-yyyy-vxf',
+        accessToken: 'ya29.mock_playground_token',
+        existingStreamKey: 'xxxx-xxxx-xxxx-xxxx',
       });
 
       expect(res.ok).toBe(true);
       expect(res.account?.connected).toBe(true);
-      expect(res.account?.displayName).toBe('Deck Gamer Live');
-      expect(res.account?.handle).toBe('@deckgamer');
-      expect(res.discoveredStreamKey).toBe('h0f0-xxxx-yyyy-vxf');
+      expect(res.account?.displayName).toBe('Creator Studio Live');
+      expect(res.account?.handle).toBe('@creator');
+      expect(res.discoveredStreamKey).toBe('xxxx-xxxx-xxxx-xxxx');
       expect(res.quotaWarning).toContain('shared public Client ID');
     } finally {
       oauthLoopbackManager.setEndpointOverrides(null);

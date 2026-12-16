@@ -10,15 +10,26 @@ VERSION="$(node -p "require('./package.json').version")"
 RELEASE_VER_DIR="$PROJECT_DIR/release/$VERSION"
 OUT_DIR="$PROJECT_DIR/release/steam-deck"
 
+SKIP_BUILD=false
+for arg in "$@"; do
+  if [ "$arg" = "--skip-build" ]; then
+    SKIP_BUILD=true
+  fi
+done
+
 echo "============================================================"
 echo "[LocalStreamer] Building Steam Deck (Linux x64) package v$VERSION"
 echo "============================================================"
 
-echo "[1/3] Building renderer & Electron main bundle..."
-npm run build
+if [ "$SKIP_BUILD" = "false" ]; then
+  echo "[1/3] Building renderer & Electron main bundle..."
+  npm run build
 
-echo "[2/3] Packaging standalone Linux x64 AppImage..."
-npx electron-builder --linux AppImage --x64
+  echo "[2/3] Packaging standalone Linux x64 AppImage..."
+  npx electron-builder --linux AppImage --x64 --publish never
+else
+  echo "[1-2/3] Reusing prebuilt AppImage in $RELEASE_VER_DIR (--skip-build)"
+fi
 
 APPIMAGE_SRC="$(find "$RELEASE_VER_DIR" -maxdepth 1 -type f -name 'LocalStreamer-*.AppImage' | head -n 1 || true)"
 if [ -z "$APPIMAGE_SRC" ] || [ ! -f "$APPIMAGE_SRC" ]; then

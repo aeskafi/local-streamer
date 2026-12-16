@@ -40,7 +40,7 @@ const PLATFORM_TABS: Array<{
 
 /**
  * Accessible Radix/Headless-style Slide-Over Drawer for Multi-Platform FFmpeg & Layout Profiles.
- * Follows the beeHUB Apple/Notion minimalist design system:
+ * Follows a clean minimalist studio design system:
  * - Tailwind `dark:` variants (`bg-white dark:bg-gray-900`, `border-gray-200 dark:border-gray-700/50`)
  * - Primary brand accent `#0066ff` (`bg-[#0066ff] hover:bg-blue-700`)
  * - Soft rounded corners (`rounded-xl`, `rounded-2xl`) and flat borders without heavy shadows.
@@ -136,7 +136,7 @@ export const PlatformProfilesDrawer: React.FC<PlatformProfilesDrawerProps> = ({
                 {t('settings.platformProfilesTitle')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                beeHUB &amp; NovinHub Multi-Platform FFmpeg Overrides
+                Multi-Platform FFmpeg &amp; Layout Overrides
               </p>
             </div>
           </div>

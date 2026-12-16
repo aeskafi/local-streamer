@@ -1,5 +1,8 @@
 import http from 'http';
 import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { URL } from 'url';
 import { ConnectedAccount, OAuthClientCredentials, OAuthProvider } from '../types';
 
@@ -157,14 +160,68 @@ export async function verifyYouTubeChannelProfile(
   };
 }
 
-const LOCAL_AES_KEY = crypto
+const LEGACY_AES_KEY = crypto
   .createHash('sha256')
   .update('local-streamer-studio-keychain-fallback-v1')
   .digest();
 
+let cachedLocalAesKey: Buffer | null = null;
+
+function resolveKeyStorageDir(): string {
+  if (process.env.LOCAL_STREAMER_KEY_DIR) {
+    return process.env.LOCAL_STREAMER_KEY_DIR;
+  }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { app } = require('electron');
+    if (app && typeof app.getPath === 'function') {
+      return app.getPath('userData');
+    }
+  } catch {
+    // Running outside Electron (e.g. unit tests or CLI)
+  }
+  return path.join(os.homedir(), '.config', 'local-streamer');
+}
+
+/**
+ * Returns a per-installation 256-bit random AES key stored on disk with owner-only
+ * permissions (0600). Used only when the OS keychain (`electron.safeStorage`) is unavailable.
+ */
+function getOrCreateLocalAesKey(): Buffer {
+  if (cachedLocalAesKey) {
+    return cachedLocalAesKey;
+  }
+
+  const keyFilePath = path.join(resolveKeyStorageDir(), '.vault-key');
+  try {
+    if (fs.existsSync(keyFilePath)) {
+      const hex = fs.readFileSync(keyFilePath, 'utf8').trim();
+      if (/^[0-9a-f]{64}$/i.test(hex)) {
+        cachedLocalAesKey = Buffer.from(hex, 'hex');
+        return cachedLocalAesKey;
+      }
+    }
+
+    const generated = crypto.randomBytes(32);
+    fs.mkdirSync(path.dirname(keyFilePath), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(keyFilePath, generated.toString('hex'), { encoding: 'utf8', mode: 0o600 });
+    try {
+      fs.chmodSync(keyFilePath, 0o600);
+    } catch {
+      // Ignore chmod errors on Windows / filesystems without POSIX permissions
+    }
+    cachedLocalAesKey = generated;
+    return cachedLocalAesKey;
+  } catch {
+    // Ephemeral in-memory key if disk is read-only
+    cachedLocalAesKey = crypto.randomBytes(32);
+    return cachedLocalAesKey;
+  }
+}
+
 /**
  * Encrypts sensitive OAuth token payloads using Electron's OS Keychain (`safeStorage`)
- * with an automatic AES-256-GCM fallback for headless Linux environments.
+ * with an automatic AES-256-GCM fallback (per-installation random key) for headless Linux environments.
  */
 export function encryptTokenPayload(payload: DecryptedTokenData): {
   blob: string;
@@ -185,12 +242,13 @@ export function encryptTokenPayload(payload: DecryptedTokenData): {
     // Fallback to AES-256-GCM
   }
 
+  const key = getOrCreateLocalAesKey();
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', LOCAL_AES_KEY, iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return {
-    blob: `aes:${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`,
+    blob: `aes2:${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`,
     backend: 'aes-local',
   };
 }
@@ -209,13 +267,14 @@ export function decryptTokenPayload(blob: string | undefined): DecryptedTokenDat
       return JSON.parse(decrypted) as DecryptedTokenData;
     }
 
-    if (blob.startsWith('aes:')) {
+    if (blob.startsWith('aes2:') || blob.startsWith('aes:')) {
       const parts = blob.split(':');
       if (parts.length !== 4) return null;
+      const key = blob.startsWith('aes2:') ? getOrCreateLocalAesKey() : LEGACY_AES_KEY;
       const iv = Buffer.from(parts[1], 'base64');
       const tag = Buffer.from(parts[2], 'base64');
       const encrypted = Buffer.from(parts[3], 'base64');
-      const decipher = crypto.createDecipheriv('aes-256-gcm', LOCAL_AES_KEY, iv);
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
       decipher.setAuthTag(tag);
       const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
       return JSON.parse(decrypted) as DecryptedTokenData;

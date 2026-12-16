@@ -53,7 +53,7 @@ const mockAsset = (id: string, name: string): LibraryAsset => ({
   timesAired: 0,
 });
 
-describe('NovinHub / beeHUB Dual Calendar Engine (Gregorian & Jalali)', () => {
+describe('Dual Calendar Engine (Gregorian & Jalali)', () => {
   it('accurately converts Nowruz and leap-year boundaries between Gregorian and Jalali', () => {
     // 2026-03-21 is 1 Farvardin 1405
     expect(gregorianToJalali(2026, 3, 21)).toEqual({ year: 1405, month: 1, day: 1 });

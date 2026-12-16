@@ -3,8 +3,28 @@
   "version": "1.0.0",
   "description": "Standalone cross-platform desktop application for streaming local pre-recorded videos to multiple RTMP/RTMPS live destinations via local FFmpeg pipelines.",
   "main": "dist-electron/main.js",
-  "author": "Local Streamer Architecture Team",
+  "author": "LocalStreamer Contributors",
   "license": "MIT",
+  "homepage": "https://github.com/aeskafi/local-streamer#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aeskafi/local-streamer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aeskafi/local-streamer/issues"
+  },
+  "keywords": [
+    "electron",
+    "ffmpeg",
+    "rtmp",
+    "livestream",
+    "multistream",
+    "youtube-live",
+    "twitch",
+    "kick",
+    "steam-deck",
+    "broadcast-studio"
+  ],
   "private": true,
   "scripts": {
     "dev:renderer": "vite",

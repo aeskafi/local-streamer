@@ -456,7 +456,7 @@ export const ChannelConnectWizardModal: React.FC<ChannelConnectWizardModalProps>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2">
                         <a
-                          href="https://twitchtokengenerator.com/quick/b9P8B7k1f2"
+                          href="https://twitchtokengenerator.com/"
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-purple-500 hover:bg-purple-400 text-zinc-950 font-bold text-xs uppercase tracking-wide transition shadow-sm"

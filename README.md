@@ -2,8 +2,10 @@
 
 <div align="center">
 
-**A standalone, 100% local, cross-platform desktop broadcast studio engineered with the YouTube Studio production design system for streaming pre-recorded video files directly to multiple live RTMP/RTMPS destinations (YouTube Live, Twitch, Kick, Instagram Live 9:16, Steam Store Broadcast, and Custom RTMP) simultaneously—complete with a Buffer-inspired Smart Time-Slot Queue & Drag-and-Drop Media Library, NovinHub/beeHUB Bilingual Localization (English LTR & Persian RTL `فارسی`) with a Dual Calendar Engine (Gregorian & Jalali Solar Hijri), 24/7 Broadcast Playout Scheduler, interactive 16:9 & 9:16 Scene & Layout Designer with real-time live stream hot-swap, Multi-Source BRB Intermission Studio, Unified Multi-Platform Live Chat Inbox, OAuth 2.0 channel authorization, quota-optimized metadata & thumbnail synchronization, zero-CPU `-c:v copy` streaming, live `pipe:3` confidence monitoring, stereo VU metering, and automatic RTMP pipe recovery.**
+**A standalone, 100% local, cross-platform desktop broadcast studio engineered with a familiar studio control-room UI for streaming pre-recorded video files directly to multiple live RTMP/RTMPS destinations (YouTube Live, Twitch, Kick, Instagram Live 9:16, Steam Store Broadcast, and Custom RTMP) simultaneously—complete with a Smart Time-Slot Queue & Drag-and-Drop Media Library, Bilingual Localization (English LTR & Persian RTL `فارسی`) with a Dual Calendar Engine (Gregorian & Jalali Solar Hijri), 24/7 Broadcast Playout Scheduler, interactive 16:9 & 9:16 Scene & Layout Designer with real-time live stream hot-swap, Multi-Source BRB Intermission Studio, Unified Multi-Platform Live Chat Inbox, OAuth 2.0 channel authorization, quota-optimized metadata & thumbnail synchronization, zero-CPU `-c:v copy` streaming, live `pipe:3` confidence monitoring, stereo VU metering, and automatic RTMP pipe recovery.**
 
+[![CI](https://github.com/aeskafi/local-streamer/actions/workflows/ci.yml/badge.svg)](https://github.com/aeskafi/local-streamer/actions/workflows/ci.yml)
+[![Release](https://github.com/aeskafi/local-streamer/actions/workflows/release.yml/badge.svg)](https://github.com/aeskafi/local-streamer/releases)
 [![Electron](https://img.shields.io/badge/Electron-34.x-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19.0-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -90,7 +92,7 @@ Implemented in [`electron/queueEngine.ts`](electron/queueEngine.ts), [`electron/
 - **Non-Destructive `SchedulerService` Wrapper ([`electron/schedulerService.ts`](electron/schedulerService.ts)):** Runs a 1-second background check against upcoming `TimeSlots` and `Queue` occurrences, feeds the resolved launch payload directly into `ffmpegEngine.startBroadcast`, tracks `queued` $\rightarrow$ `running` $\rightarrow$ `aired` status, and increments `timesAired` per library asset.
 - **Hybrid JSON + IndexedDB Schema Store ([`src/store/hybridSchedulerStore.ts`](src/store/hybridSchedulerStore.ts)):** Automatically mirrors `Profiles` (`{ id, platform, aspectRatio, videoBitrate, overlayConfig }`), `TimeSlots` (`{ id, dayOfWeek[], time }`), and `Queue` (`{ id, mediaPath, assignedDate, assignedSlotId, status, activeProfiles }`) into both `LocalStreamerHybridSchedulerDB` (IndexedDB) and JSON storage.
 
-### 2. NovinHub & beeHUB Bilingual Localization (EN / FA) & Dual Calendar Engine ([`ContentCalendarPanel.tsx`](src/components/scheduler/ContentCalendarPanel.tsx))
+### 2. Bilingual Localization (EN / FA) & Dual Calendar Engine ([`ContentCalendarPanel.tsx`](src/components/scheduler/ContentCalendarPanel.tsx))
 - **Dual Gregorian & Jalali (Solar Hijri) Monthly Content Calendar:** Toggle instantaneously between **Gregorian** and **Jalali (`شمسی`)** calendars with accurate 33-year-cycle leap-year calculation (`gregorianToJalali` / `jalaliToGregorian`), localized Persian digits (`۰`–`۹`), and configurable first day of week (`Saturday`, `Sunday`, or `Monday`).
 - **Drag-and-Drop Day Rescheduling:** Drag any queued broadcast chip onto another day cell in the monthly calendar grid to move it into that day's first available time slot.
 - **Full English (`LTR`) & Persian (`RTL`) i18n ([`src/i18n/`](src/i18n/index.tsx)):** Switch language and document direction (`<html lang="fa" dir="rtl">`) on the fly via the top header **`EN / فا`** button or in **Settings $\rightarrow$ Language & Region**, complete with `Vazirmatn` Persian typography and logical CSS layout properties.
@@ -252,16 +254,25 @@ npm start
 
 ---
 
-## Getting Started & Commands
+## Getting Started & Releases
 
-### 1. Clone & Install
+### 1. Download Prebuilt Installers (Recommended)
+Prebuilt binaries for **Windows (`x64` NSIS installer & portable zip)**, **macOS (`arm64` Apple Silicon & `x64` Intel `.dmg`/`.zip`)**, **Linux (`x64` & `arm64` AppImage / `.deb` / `.tar.gz`)**, and the **Steam Deck standalone transfer bundle** are built automatically via GitHub Actions and published on the [GitHub Releases](https://github.com/aeskafi/local-streamer/releases) page.
+
+To cut a new release, push a version tag:
+```bash
+npm version patch   # or minor / major
+git push origin main --follow-tags
+```
+
+### 2. Clone & Install from Source
 ```bash
 git clone https://github.com/aeskafi/local-streamer.git
 cd local-streamer
 npm install
 ```
 
-### 2. Development, Testing & Production Packaging
+### 3. Development, Testing & Production Packaging
 ```bash
 # Start Vite HMR dev server + Electron
 npm run dev

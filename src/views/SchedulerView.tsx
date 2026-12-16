@@ -601,7 +601,7 @@ export const SchedulerView: React.FC<SchedulerViewProps> = ({
         />
       )}
 
-      {/* TAB 2: NOVINHUB / BEEHUB DUAL JALALI & GREGORIAN MONTHLY CONTENT CALENDAR */}
+      {/* TAB 2: DUAL JALALI & GREGORIAN MONTHLY CONTENT CALENDAR */}
       {schedulerTab === 'calendar' && (
         <ContentCalendarPanel
           queue={smartQueue}

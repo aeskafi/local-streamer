@@ -344,7 +344,7 @@ export interface SmartQueueState {
   graceSec: number;
 }
 
-// --- Hybrid Buffer + NovinHub/beeHUB Database Schema (Profiles, TimeSlots, Queue) ---
+// --- Hybrid Smart Queue & Playout Database Schema (Profiles, TimeSlots, Queue) ---
 
 export interface PlatformEncodingProfile {
   id: string;

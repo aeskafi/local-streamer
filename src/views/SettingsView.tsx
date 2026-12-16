@@ -254,7 +254,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </div>
 
-      {/* NOVINHUB / BEEHUB LOCALIZATION & DUAL CALENDAR ENGINE + PLATFORM-SPECIFIC PROFILES */}
+      {/* LOCALIZATION & DUAL CALENDAR ENGINE + PLATFORM-SPECIFIC PROFILES */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left 5 Cols: Language, RTL/LTR & Dual Calendar Engine (Gregorian / Jalali) */}
         <section className="lg:col-span-5 rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700/50 p-6 space-y-4">
