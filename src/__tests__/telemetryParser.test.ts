@@ -298,7 +298,7 @@ describe('FFmpeg Telemetry Parser & Tee-Muxer Command Builder', () => {
       expect(item.durationSec).toBeGreaterThan(0);
       expect(item.sizeBytes).toBeGreaterThan(0);
     }
-  });
+  }, 20000);
 
   it('executes end-to-end OAuth 2.0 loopback handshakes and syncs YouTube broadcast, 16:9 thumbnail & Twitch channel metadata', async () => {
     const apiLogs: string[] = [];

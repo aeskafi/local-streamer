@@ -26,14 +26,26 @@ if [ "$SKIP_BUILD" = "false" ]; then
   npm run build
 
   echo "[2/3] Packaging standalone Linux x64 AppImage..."
+  node scripts/prepare-ffmpeg.cjs --platform linux --arch x64
   npx electron-builder --linux AppImage --x64 --publish never
 else
   echo "[1-2/3] Reusing prebuilt AppImage in $RELEASE_VER_DIR (--skip-build)"
 fi
 
-APPIMAGE_SRC="$(find "$RELEASE_VER_DIR" -maxdepth 1 -type f -name 'LocalStreamer-*.AppImage' | head -n 1 || true)"
+APPIMAGE_SRC=""
+for candidate in \
+  "$RELEASE_VER_DIR/LocalStreamer-${VERSION}-linux-x86_64.AppImage" \
+  "$RELEASE_VER_DIR/LocalStreamer-${VERSION}-linux-x64.AppImage"; do
+  if [ -f "$candidate" ]; then
+    APPIMAGE_SRC="$candidate"
+    break
+  fi
+done
+if [ -z "$APPIMAGE_SRC" ]; then
+  APPIMAGE_SRC="$(find "$RELEASE_VER_DIR" -maxdepth 1 -type f -name 'LocalStreamer-*.AppImage' ! -name '*arm64*' ! -name '*aarch64*' | head -n 1 || true)"
+fi
 if [ -z "$APPIMAGE_SRC" ] || [ ! -f "$APPIMAGE_SRC" ]; then
-  echo "[LocalStreamer] ERROR: Built AppImage not found in $RELEASE_VER_DIR" >&2
+  echo "[LocalStreamer] ERROR: Built Linux x64 AppImage not found in $RELEASE_VER_DIR" >&2
   exit 1
 fi
 

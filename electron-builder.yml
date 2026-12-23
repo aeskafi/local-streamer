@@ -30,18 +30,9 @@ linux:
   maintainer: LocalStreamer Contributors <https://github.com/aeskafi/local-streamer>
   executableName: local-streamer
   target:
-    - target: AppImage
-      arch:
-        - x64
-        - arm64
-    - target: deb
-      arch:
-        - x64
-        - arm64
-    - target: tar.gz
-      arch:
-        - x64
-        - arm64
+    - AppImage
+    - deb
+    - tar.gz
 
 deb:
   depends:
@@ -58,14 +49,8 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   darkModeSupport: true
   target:
-    - target: dmg
-      arch:
-        - arm64
-        - x64
-    - target: zip
-      arch:
-        - arm64
-        - x64
+    - dmg
+    - zip
 
 dmg:
   sign: false
@@ -80,12 +65,8 @@ dmg:
 win:
   icon: build/icon.ico
   target:
-    - target: nsis
-      arch:
-        - x64
-    - target: zip
-      arch:
-        - x64
+    - nsis
+    - zip
 
 nsis:
   oneClick: false

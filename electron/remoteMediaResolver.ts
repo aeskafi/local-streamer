@@ -261,8 +261,12 @@ export function resolveYtdlpBinary(): YtdlpBinaryInfo {
     );
   }
 
+  const seen = new Set<string>();
   for (const candidate of candidates) {
     if (!candidate) continue;
+    const normalized = path.resolve(candidate);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
     try {
       if (fs.existsSync(candidate)) {
         const ver = spawnSync(candidate, ['--version'], { encoding: 'utf8', timeout: 3000 });

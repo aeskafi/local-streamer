@@ -6,11 +6,15 @@ on:
       - "v*.*.*"
   workflow_dispatch:
     inputs:
-      draft_release:
-        description: "Create a draft GitHub Release for this manual build (leave false to only save workflow artifacts)"
+      release_mode:
+        description: "Release publishing mode for manual workflow runs"
         required: false
-        default: false
-        type: boolean
+        default: "artifacts-only"
+        type: choice
+        options:
+          - artifacts-only
+          - draft
+          - publish
 
 permissions:
   contents: write
@@ -28,10 +32,10 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -45,14 +49,22 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Resolve version metadata
+      - name: Build production bundles
+        run: npm run build
+
+      - name: Resolve & verify version metadata
         id: meta
         shell: bash
         run: |
           PKG_VERSION="$(node -p "require('./package.json').version")"
           echo "version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            if [[ "$TAG_NAME" != "v${PKG_VERSION}" ]]; then
+              echo "::error::Git tag '$TAG_NAME' does not match package.json version 'v${PKG_VERSION}'."
+              exit 1
+            fi
+            echo "tag=$TAG_NAME" >> "$GITHUB_OUTPUT"
           else
             echo "tag=v${PKG_VERSION}" >> "$GITHUB_OUTPUT"
           fi
@@ -68,35 +80,40 @@ jobs:
           - name: linux-x64
             os: ubuntu-latest
             platform: linux
+            ffmpeg_platform: linux
             arch: x64
             steamdeck: true
           - name: linux-arm64
-            os: ubuntu-24.04-arm
+            os: ubuntu-latest
             platform: linux
+            ffmpeg_platform: linux
             arch: arm64
             steamdeck: false
           - name: macos-arm64
             os: macos-latest
             platform: mac
+            ffmpeg_platform: darwin
             arch: arm64
             steamdeck: false
           - name: macos-x64
             os: macos-latest
             platform: mac
+            ffmpeg_platform: darwin
             arch: x64
             steamdeck: false
           - name: windows-x64
             os: windows-latest
             platform: win
+            ffmpeg_platform: win32
             arch: x64
             steamdeck: false
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -107,13 +124,10 @@ jobs:
       - name: Build renderer & Electron main bundles
         run: npm run build
 
-      - name: Swap ffmpeg-static binary for macOS x64 cross-build
-        if: matrix.name == 'macos-x64'
+      - name: Prepare & verify ffmpeg-static binary (${{ matrix.ffmpeg_platform }}/${{ matrix.arch }})
         shell: bash
         run: |
-          rm -f node_modules/ffmpeg-static/ffmpeg
-          npm_config_arch=x64 node node_modules/ffmpeg-static/install.js
-          file node_modules/ffmpeg-static/ffmpeg
+          node scripts/prepare-ffmpeg.cjs --platform "${{ matrix.ffmpeg_platform }}" --arch "${{ matrix.arch }}"
 
       - name: Package Electron installers (${{ matrix.name }})
         shell: bash
@@ -150,9 +164,13 @@ jobs:
             cp "$f" dist-artifacts/
           done
           ls -lh dist-artifacts
+          if [ -z "$(ls -A dist-artifacts)" ]; then
+            echo "::error::No release artifacts were collected for ${{ matrix.name }}."
+            exit 1
+          fi
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-${{ matrix.name }}
           path: dist-artifacts/*
@@ -161,11 +179,11 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [validate, build]
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.draft_release == true
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_mode == 'draft' || inputs.release_mode == 'publish'
     runs-on: ubuntu-latest
     steps:
       - name: Download all platform artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true
@@ -179,11 +197,14 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Create & publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.validate.outputs.tag }}
           name: LocalStreamer Studio ${{ needs.validate.outputs.tag }}
-          draft: ${{ inputs.draft_release == true }}
+          target_commitish: ${{ github.sha }}
+          draft: ${{ inputs.release_mode == 'draft' }}
           prerelease: ${{ contains(needs.validate.outputs.tag, '-') }}
           generate_release_notes: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
           files: release-assets/*

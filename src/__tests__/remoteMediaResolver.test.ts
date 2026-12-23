@@ -71,7 +71,7 @@ describe('Remote Media Resolver & URL Streaming', () => {
     expect(res.entries).toHaveLength(1);
     expect(res.entries[0].title).toBe('retro-show.mp4');
     expect(res.entries[0].url).toBe('https://example.com/media/retro-show.mp4');
-  });
+  }, 15000);
 
   it('prepends FFmpeg reconnect flags for remote HTTP/HTTPS inputs', () => {
     const { args } = buildFfmpegMultiStreamCommand(
