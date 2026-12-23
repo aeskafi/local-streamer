@@ -1,6 +1,6 @@
 {
   "name": "local-streamer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Standalone cross-platform desktop application for streaming local pre-recorded videos to multiple RTMP/RTMPS live destinations via local FFmpeg pipelines.",
   "main": "dist-electron/main.js",
   "author": "LocalStreamer Contributors",

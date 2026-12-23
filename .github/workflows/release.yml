@@ -15,6 +15,24 @@ on:
           - artifacts-only
           - draft
           - publish
+      platforms:
+        description: "Target platforms to package"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - macos-only
+          - linux-windows-only
+      macos_runner:
+        description: "Primary GitHub-hosted macOS runner pool"
+        required: false
+        default: "macos-15"
+        type: choice
+        options:
+          - macos-15
+          - macos-15-intel
+          - macos-latest
 
 permissions:
   contents: write
@@ -27,6 +45,7 @@ jobs:
   validate:
     name: Validate (Typecheck, Test & Build)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
@@ -72,7 +91,9 @@ jobs:
   build:
     name: Package (${{ matrix.name }})
     needs: validate
+    if: inputs.platforms != 'macos-only'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -88,18 +109,6 @@ jobs:
             platform: linux
             ffmpeg_platform: linux
             arch: arm64
-            steamdeck: false
-          - name: macos-arm64
-            os: macos-latest
-            platform: mac
-            ffmpeg_platform: darwin
-            arch: arm64
-            steamdeck: false
-          - name: macos-x64
-            os: macos-latest
-            platform: mac
-            ffmpeg_platform: darwin
-            arch: x64
             steamdeck: false
           - name: windows-x64
             os: windows-latest
@@ -142,22 +151,24 @@ jobs:
       - name: Assemble Steam Deck standalone transfer bundle
         if: matrix.steamdeck
         shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
-          VERSION="${{ needs.validate.outputs.version }}"
           bash scripts/build-steamdeck.sh --skip-build
           tar -czf "release/${VERSION}/LocalStreamer-${VERSION}-steamdeck-x64.tar.gz" -C release steam-deck
 
       - name: Collect release artifacts
         shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          TARGET_NAME: ${{ matrix.name }}
         run: |
-          VERSION="${{ needs.validate.outputs.version }}"
           mkdir -p dist-artifacts
           shopt -s nullglob
           for f in \
             "release/${VERSION}"/*.AppImage \
             "release/${VERSION}"/*.deb \
             "release/${VERSION}"/*.tar.gz \
-            "release/${VERSION}"/*.dmg \
             "release/${VERSION}"/*.zip \
             "release/${VERSION}"/*.exe \
             "release/${VERSION}"/*.blockmap; do
@@ -165,7 +176,7 @@ jobs:
           done
           ls -lh dist-artifacts
           if [ -z "$(ls -A dist-artifacts)" ]; then
-            echo "::error::No release artifacts were collected for ${{ matrix.name }}."
+            echo "::error::No release artifacts were collected for ${TARGET_NAME}."
             exit 1
           fi
 
@@ -176,11 +187,75 @@ jobs:
           path: dist-artifacts/*
           if-no-files-found: error
 
+  # Single macOS job packages both arm64 + x64 sequentially to halve macOS runner demand.
+  # Tracks `started` so the fallback job only triggers on runner acquisition timeout/failure,
+  # never when a real build error occurs after a runner was acquired.
+  build-macos:
+    name: Package (macos arm64 + x64)
+    needs: validate
+    if: inputs.platforms != 'linux-windows-only'
+    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
+    timeout-minutes: 45
+    outputs:
+      started: ${{ steps.mark-started.outputs.started }}
+    steps:
+      - name: Mark runner acquired
+        id: mark-started
+        shell: bash
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build & package macOS installers (arm64 + x64)
+        uses: ./.github/actions/build-macos
+        with:
+          version: ${{ needs.validate.outputs.version }}
+          artifact-name: build-macos
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
+
+  # Automatic cross-pool fallback when GitHub cancels/drops build-macos in queue (>15 min).
+  build-macos-fallback:
+    name: Package (macos arm64 + x64, fallback pool)
+    needs: [validate, build-macos]
+    if: >-
+      always() &&
+      inputs.platforms != 'linux-windows-only' &&
+      needs.validate.result == 'success' &&
+      needs.build-macos.outputs.started != 'true' &&
+      (needs.build-macos.result == 'cancelled' || needs.build-macos.result == 'failure')
+    runs-on: ${{ (inputs.macos_runner == 'macos-15-intel') && 'macos-15' || 'macos-15-intel' }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build & package macOS installers (arm64 + x64)
+        uses: ./.github/actions/build-macos
+        with:
+          version: ${{ needs.validate.outputs.version }}
+          artifact-name: build-macos-fallback
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
+
   publish:
     name: Publish GitHub Release
-    needs: [validate, build]
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_mode == 'draft' || inputs.release_mode == 'publish'
+    needs: [validate, build, build-macos, build-macos-fallback]
+    if: >-
+      always() &&
+      needs.validate.result == 'success' &&
+      (startsWith(github.ref, 'refs/tags/v') || inputs.release_mode == 'draft' || inputs.release_mode == 'publish') &&
+      (needs.build.result == 'success' || (inputs.platforms == 'macos-only' && needs.build.result == 'skipped')) &&
+      (needs.build-macos.result == 'success' || needs.build-macos-fallback.result == 'success' || (inputs.platforms == 'linux-windows-only' && needs.build-macos.result == 'skipped' && needs.build-macos-fallback.result == 'skipped'))
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Download all platform artifacts
         uses: actions/download-artifact@v8
@@ -191,9 +266,28 @@ jobs:
       - name: Generate SHA-256 checksums
         shell: bash
         working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_PLATFORMS: ${{ inputs.platforms }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          GITHUB_REPO: ${{ github.repository }}
         run: |
-          sha256sum * > ../SHA256SUMS.txt
-          mv ../SHA256SUMS.txt ./SHA256SUMS.txt
+          if [[ "${TARGET_PLATFORMS}" == "macos-only" || "${TARGET_PLATFORMS}" == "linux-windows-only" ]]; then
+            if gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPO}" --pattern "SHA256SUMS.txt" --dir .. 2>/dev/null; then
+              for f in *; do
+                awk -v target="$f" '$2 != target' ../SHA256SUMS.txt > ../SHA256SUMS.tmp
+                mv ../SHA256SUMS.tmp ../SHA256SUMS.txt
+              done
+              sha256sum * >> ../SHA256SUMS.txt
+              LC_ALL=C sort -k2 ../SHA256SUMS.txt -o ./SHA256SUMS.txt
+            else
+              sha256sum * | LC_ALL=C sort -k2 > ../SHA256SUMS.txt
+              mv ../SHA256SUMS.txt ./SHA256SUMS.txt
+            fi
+          else
+            sha256sum * | LC_ALL=C sort -k2 > ../SHA256SUMS.txt
+            mv ../SHA256SUMS.txt ./SHA256SUMS.txt
+          fi
           cat SHA256SUMS.txt
 
       - name: Create & publish GitHub Release

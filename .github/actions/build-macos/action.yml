@@ -1,0 +1,77 @@
+name: Build & Package macOS (arm64 + x64)
+description: Builds Electron bundles and packages both Apple Silicon (arm64) and Intel (x64) macOS installers on a single runner.
+
+inputs:
+  version:
+    description: Application version resolved from package.json
+    required: true
+  artifact-name:
+    description: Artifact name for actions/upload-artifact
+    required: false
+    default: build-macos
+  node-version:
+    description: Node.js major version to install
+    required: false
+    default: "22"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js ${{ inputs.node-version }}
+      uses: actions/setup-node@v7
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+
+    - name: Install dependencies
+      shell: bash
+      run: npm ci
+
+    - name: Build renderer & Electron main bundles
+      shell: bash
+      run: npm run build
+
+    - name: Prepare ffmpeg & package macOS (arm64)
+      shell: bash
+      run: |
+        node scripts/prepare-ffmpeg.cjs --platform darwin --arch arm64
+        npx electron-builder --mac --arm64 --publish never
+
+    - name: Prepare ffmpeg & package macOS (x64)
+      shell: bash
+      run: |
+        node scripts/prepare-ffmpeg.cjs --platform darwin --arch x64
+        npx electron-builder --mac --x64 --publish never
+
+    - name: Collect & verify macOS release artifacts
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        mkdir -p dist-artifacts
+        shopt -s nullglob
+        for f in \
+          "release/${VERSION}"/*.dmg \
+          "release/${VERSION}"/*.zip \
+          "release/${VERSION}"/*.blockmap; do
+          cp "$f" dist-artifacts/
+        done
+        ls -lh dist-artifacts
+
+        for arch in arm64 x64; do
+          if ! ls dist-artifacts/*-mac-"${arch}".dmg >/dev/null 2>&1; then
+            echo "::error::Missing macOS ${arch} DMG artifact."
+            exit 1
+          fi
+          if ! ls dist-artifacts/*-mac-"${arch}".zip >/dev/null 2>&1; then
+            echo "::error::Missing macOS ${arch} ZIP artifact."
+            exit 1
+          fi
+        done
+
+    - name: Upload macOS build artifacts
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: dist-artifacts/*
+        if-no-files-found: error
