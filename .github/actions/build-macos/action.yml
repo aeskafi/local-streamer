@@ -34,12 +34,24 @@ runs:
     - name: Prepare ffmpeg & package macOS (arm64)
       shell: bash
       run: |
+        # electron-builder's MacPackager treats an empty CSC_LINK="" (from an unset GitHub secret)
+        # as a certificate file path and fails with "<projectDir> not a file".
+        CSC_LINK_VAL="${CSC_LINK:-}"
+        if [[ -z "${CSC_LINK_VAL//[[:space:]]/}" ]]; then
+          unset CSC_LINK CSC_KEY_PASSWORD
+          export CSC_IDENTITY_AUTO_DISCOVERY=false
+        fi
         node scripts/prepare-ffmpeg.cjs --platform darwin --arch arm64
         npx electron-builder --mac --arm64 --publish never
 
     - name: Prepare ffmpeg & package macOS (x64)
       shell: bash
       run: |
+        CSC_LINK_VAL="${CSC_LINK:-}"
+        if [[ -z "${CSC_LINK_VAL//[[:space:]]/}" ]]; then
+          unset CSC_LINK CSC_KEY_PASSWORD
+          export CSC_IDENTITY_AUTO_DISCOVERY=false
+        fi
         node scripts/prepare-ffmpeg.cjs --platform darwin --arch x64
         npx electron-builder --mac --x64 --publish never
 

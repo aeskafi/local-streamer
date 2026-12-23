@@ -146,6 +146,11 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
         run: |
+          CSC_LINK_VAL="${CSC_LINK:-}"
+          if [[ -z "${CSC_LINK_VAL//[[:space:]]/}" ]]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
           npx electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
 
       - name: Assemble Steam Deck standalone transfer bundle
